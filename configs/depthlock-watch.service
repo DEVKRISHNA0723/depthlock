@@ -1,0 +1,14 @@
+[Unit]
+Description=Depthlock wallpaper-change watcher for Hyprlock
+After=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dev/depthlock
+Environment=PYTHONPATH=%h/dev/depthlock/src
+ExecStart=/usr/bin/python3 -m depthlock.watcher --mode depth --near-threshold 0.035 --far-threshold 0.012 --feather 0.4
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

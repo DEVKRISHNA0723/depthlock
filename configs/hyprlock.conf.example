@@ -1,0 +1,68 @@
+# Reference Hyprlock configuration for iOS-style depth effect (Phase 2B).
+# Adjust font_family, monitor, and clock position for your display resolution.
+
+general {
+    hide_cursor = false
+}
+
+# Layer 0: Unblurred background wallpaper (1920x1080)
+background {
+    monitor =
+    path = ~/.cache/depthlock/current/bg.jpg
+    color = rgba(181818FF)
+    blur_passes = 0
+}
+
+# Layer 1: Date and large Clock behind the foreground subject
+label {
+    monitor =
+    text = cmd[update:60000] date +"%A, %B %d"
+    color = rgba(245, 245, 250, 0.90)
+    font_size = 20
+    font_family = Google Sans Flex Medium
+    position = 0, 215
+    halign = center
+    valign = center
+    zindex = 1
+}
+
+label {
+    monitor =
+    text = $TIME
+    color = rgba(255, 255, 255, 0.94)
+    font_size = 155
+    font_family = Google Sans Flex Medium
+    position = 0, 95
+    halign = center
+    valign = center
+    zindex = 1
+}
+
+# Layer 2: Transparent RGBA foreground subject overlapping the clock
+# Note: Hyprlock's image `size` is the lesser side in pixels (1080 for 1920x1080).
+image {
+    monitor =
+    path = ~/.cache/depthlock/current/fg.png
+    size = 1080
+    rounding = 0
+    border_size = 0
+    reload_time = 0
+    position = 0, 0
+    halign = center
+    valign = center
+    zindex = 2
+}
+
+# Layer 3: Password input field on top of all layers
+input-field {
+    monitor =
+    size = 250, 50
+    outline_thickness = 2
+    dots_size = 0.2
+    dots_spacing = 0.3
+    fade_on_empty = true
+    position = 0, -220
+    halign = center
+    valign = center
+    zindex = 3
+}
