@@ -1,0 +1,12 @@
+[SddmGreeterTheme]
+Name=depthlock
+Description=iOS-style depth-effect clock SDDM login theme
+Author=depthlock
+License=MIT
+Type=sddm-theme
+Version=1.0
+ConfigFile=theme.conf
+MainScript=Main.qml
+Theme-Id=depthlock
+Theme-API=2.0
+QtVersion=6

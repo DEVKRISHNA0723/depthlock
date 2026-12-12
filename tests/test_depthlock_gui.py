@@ -1,0 +1,743 @@
+"""Unit and QML integration tests for DepthLock Control Center (Stages 1 & 2)."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PIL import Image
+from PyQt6.QtCore import QAbstractListModel, QEventLoop, QModelIndex, QObject, QTimer, Qt, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtDBus import QDBusVariant
+from PyQt6.QtQml import QQmlApplicationEngine, QQmlComponent
+from PyQt6.QtQuickControls2 import QQuickStyle
+from PyQt6.QtWidgets import QApplication
+
+from depthlock_gui.app import create_engine
+from depthlock_gui.gallery_model import GalleryModel, scan_folders
+from depthlock_gui.processor_bridge import ProcessorBridge
+from depthlock_gui.sddm_apply import SddmApplyCoordinator
+from depthlock_gui.state import DEFAULT_SETTINGS, StagedSettingsModel
+from depthlock_gui.theme import APPEARANCE_NS, COLOR_SCHEME_KEY, ThemeDetector
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SDDM_COMPONENTS_DIR = REPO_ROOT / "sddm" / "Components"
+
+
+class _MockSddmSpy(QObject):
+    loginSucceeded = pyqtSignal()
+    loginFailed = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, tuple[object, ...]]] = []
+
+    @pyqtProperty(bool, constant=True)
+    def canPowerOff(self) -> bool:
+        return True
+
+    @pyqtProperty(bool, constant=True)
+    def canReboot(self) -> bool:
+        return True
+
+    @pyqtProperty(bool, constant=True)
+    def canSuspend(self) -> bool:
+        return True
+
+    @pyqtSlot(str, str, int)
+    def login(self, user: str, password: str, session_index: int) -> None:
+        self.calls.append(("login", (user, password, session_index)))
+
+    @pyqtSlot()
+    def powerOff(self) -> None:
+        self.calls.append(("powerOff", ()))
+
+    @pyqtSlot()
+    def reboot(self) -> None:
+        self.calls.append(("reboot", ()))
+
+    @pyqtSlot()
+    def suspend(self) -> None:
+        self.calls.append(("suspend", ()))
+
+
+class _MockListModel(QAbstractListModel):
+    NAME_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+    def __init__(self, items: list[str], last_index: int = 0) -> None:
+        super().__init__()
+        self._items = items
+        self._last_index = last_index
+
+    @pyqtProperty(int, constant=True)
+    def lastIndex(self) -> int:
+        return self._last_index
+
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._items)
+
+    def data(self, index: QModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)) -> object:
+        if not index.isValid() or not (0 <= index.row() < len(self._items)):
+            return None
+        if role in (self.NAME_ROLE, int(Qt.ItemDataRole.DisplayRole)):
+            return self._items[index.row()]
+        return None
+
+    def roleNames(self) -> dict[int, bytes]:
+        return {self.NAME_ROLE: b"name"}
+
+
+class _MockTextConstants(QObject):
+    @pyqtProperty(str, constant=True)
+    def password(self) -> str:
+        return "Password"
+
+    @pyqtProperty(str, constant=True)
+    def login(self) -> str:
+        return "Login"
+
+    @pyqtProperty(str, constant=True)
+    def loginFailed(self) -> str:
+        return "Login failed"
+
+    @pyqtProperty(str, constant=True)
+    def capslockWarning(self) -> str:
+        return "Caps Lock"
+
+    @pyqtProperty(str, constant=True)
+    def shutdown(self) -> str:
+        return "Shutdown"
+
+    @pyqtProperty(str, constant=True)
+    def reboot(self) -> str:
+        return "Reboot"
+
+    @pyqtProperty(str, constant=True)
+    def suspend(self) -> str:
+        return "Suspend"
+
+
+class DepthlockGuiStage1Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        QQuickStyle.setStyle("Fusion")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_staged_settings_dirty_apply_reset(self) -> None:
+        model = StagedSettingsModel()
+        self.assertFalse(model.dirty)
+        self.assertEqual(model.changedKeys(), [])
+
+        model.fontFamily = "Inter"
+        self.assertTrue(model.dirty)
+        self.assertEqual(model.changedKeys(), ["fontFamily"])
+
+        model.reset()
+        self.assertFalse(model.dirty)
+        self.assertEqual(model.fontFamily, DEFAULT_SETTINGS["fontFamily"])
+
+        model.clockYRatio = 0.45
+        model.nearThreshold = 0.08
+        self.assertTrue(model.dirty)
+        model.apply()
+        self.assertFalse(model.dirty)
+        self.assertAlmostEqual(model.clockYRatio, 0.45)
+
+        model.restoreDefaults()
+        self.assertTrue(model.dirty)
+        model.apply()
+        self.assertFalse(model.dirty)
+
+    def test_theme_detector_live_portal_switch(self) -> None:
+        detector = ThemeDetector()
+        detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(1))
+        self.assertTrue(detector.isDark)
+        self.assertEqual(detector.source, "xdg-portal")
+
+        detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(2))
+        self.assertFalse(detector.isDark)
+        self.assertEqual(detector.source, "xdg-portal")
+
+    def test_qml_load_navigation_and_reopen(self) -> None:
+        detector = ThemeDetector()
+        model = StagedSettingsModel()
+
+        for _ in range(2):
+            engine = create_engine(self.app, detector, model)
+            roots = engine.rootObjects()
+            self.assertEqual(len(roots), 1)
+            win = roots[0]
+
+            # Navigate through all 4 pages including Preview
+            for idx in range(4):
+                win.setProperty("currentPage", idx)
+                self.assertEqual(win.property("currentPage"), idx)
+
+            # Toggle theme while open
+            detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(2))
+            self.app.processEvents()
+            detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(1))
+            self.app.processEvents()
+
+            win.close()
+            self.app.processEvents()
+            del engine
+
+
+class DepthlockGuiStage2SharedComponentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        QQuickStyle.setStyle("Fusion")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_depth_clock_independent_of_root(self) -> None:
+        engine = QQmlApplicationEngine()
+        comp = QQmlComponent(engine, QUrl.fromLocalFile(str(SDDM_COMPONENTS_DIR / "DepthClock.qml")))
+        self.assertFalse(comp.isError(), [e.toString() for e in comp.errors()])
+
+        clock = comp.create()
+        self.assertIsNotNone(clock)
+        time_label = clock.children()[1]
+        clock.setProperty("referenceHeight", 1080)
+        px_1080 = time_label.property("font").pixelSize()
+        clock.setProperty("referenceHeight", 540)
+        px_540 = time_label.property("font").pixelSize()
+        self.assertEqual(px_1080, round(1080 * 0.21))
+        self.assertEqual(px_540, round(540 * 0.21))
+        self.assertGreater(px_1080, px_540)
+
+    def test_login_dock_view_independent_of_sddm(self) -> None:
+        engine = QQmlApplicationEngine()
+        comp = QQmlComponent(engine, QUrl.fromLocalFile(str(SDDM_COMPONENTS_DIR / "LoginDockView.qml")))
+        self.assertFalse(comp.isError(), [e.toString() for e in comp.errors()])
+
+        dock_view = comp.create()
+        self.assertIsNotNone(dock_view)
+
+        events: list[str] = []
+        dock_view.loginRequested.connect(lambda u, _p, s: events.append(f"login:{u}:{s}"))
+        dock_view.powerOffRequested.connect(lambda: events.append("powerOff"))
+        dock_view.rebootRequested.connect(lambda: events.append("reboot"))
+        dock_view.suspendRequested.connect(lambda: events.append("suspend"))
+
+        dock_view.setProperty("userModel", [{"name": "mockuser"}])
+        dock_view.setProperty("sessionModel", [{"name": "MockSession"}])
+        dock_view.submitLogin()
+        dock_view.powerOffRequested.emit()
+        dock_view.rebootRequested.emit()
+        dock_view.suspendRequested.emit()
+
+        self.assertEqual(events, ["login:mockuser:0", "powerOff", "reboot", "suspend"])
+
+    def test_login_dock_sddm_wrapper_with_mock_sddm(self) -> None:
+        engine = QQmlApplicationEngine()
+        spy = _MockSddmSpy()
+        tc = _MockTextConstants()
+        mock_user_model = _MockListModel(["alice", "dev"], last_index=1)
+        mock_session_model = _MockListModel(["Hyprland", "Plasma"], last_index=1)
+        root_stub = QObject()
+        root_stub.setProperty("width", 1920)
+
+        ctx = engine.rootContext()
+        ctx.setContextProperty("sddm", spy)
+        ctx.setContextProperty("textConstants", tc)
+        ctx.setContextProperty("userModel", mock_user_model)
+        ctx.setContextProperty("sessionModel", mock_session_model)
+        ctx.setContextProperty("root", root_stub)
+
+        comp = QQmlComponent(engine, QUrl.fromLocalFile(str(SDDM_COMPONENTS_DIR / "LoginDock.qml")))
+        self.assertFalse(comp.isError(), [e.toString() for e in comp.errors()])
+        wrapper = comp.create()
+        self.assertIsNotNone(wrapper)
+
+        views = [
+            obj for obj in wrapper.findChildren(QObject)
+            if obj.metaObject().className().startswith("LoginDockView")
+        ]
+        self.assertEqual(len(views), 1)
+        view = views[0]
+
+        self.assertIsNotNone(view.property("userModel"))
+        self.assertIsNotNone(view.property("sessionModel"))
+        self.assertEqual(view.property("initialUserIndex"), 1)
+        self.assertEqual(view.property("initialSessionIndex"), 1)
+
+        password_fields = [
+            obj for obj in view.findChildren(QObject)
+            if obj.property("placeholderText") == "Password"
+        ]
+        self.assertEqual(len(password_fields), 1)
+        password_fields[0].setProperty("text", "secret")
+
+        view.submitLogin()
+        view.powerOffRequested.emit()
+        view.rebootRequested.emit()
+        view.suspendRequested.emit()
+
+        self.assertEqual(
+            spy.calls,
+            [
+                ("login", ("dev", "secret", 1)),
+                ("powerOff", ()),
+                ("reboot", ()),
+                ("suspend", ()),
+            ],
+        )
+
+    def test_preview_page_never_invokes_sddm_actions(self) -> None:
+        detector = ThemeDetector()
+        model = StagedSettingsModel()
+        warnings: list[str] = []
+
+        engine = create_engine(self.app, detector, model)
+        engine.warnings.connect(lambda w: warnings.extend([str(x.toString()) for x in w]))
+
+        roots = engine.rootObjects()
+        self.assertEqual(len(roots), 1)
+        win = roots[0]
+        win.setProperty("currentPage", 3)
+        self.app.processEvents()
+
+        # Verify no sddm context property exists in Control Center engine
+        self.assertIsNone(engine.rootContext().contextProperty("sddm"))
+
+        # Find PreviewPage and simulate dock signals
+        preview_page = win.findChild(QObject, "")
+        self.assertIsNotNone(preview_page)
+
+        # Trigger mock dock signals via child LoginDockView
+        dock_views = [
+            obj for obj in win.findChildren(QObject)
+            if obj.metaObject().className().startswith("LoginDockView")
+        ]
+        self.assertEqual(len(dock_views), 1)
+        dock_view = dock_views[0]
+        dock_view.loginRequested.emit("dev", "pass", 0)
+        dock_view.powerOffRequested.emit()
+        dock_view.rebootRequested.emit()
+        dock_view.suspendRequested.emit()
+        self.app.processEvents()
+
+        self.assertEqual(warnings, [])
+        win.close()
+        self.app.processEvents()
+
+
+class DepthlockGuiStage3Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        QQuickStyle.setStyle("Fusion")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_gallery_scan_filters_and_custom_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            d1 = tmp_path / "dir1"
+            d2 = tmp_path / "dir2"
+            d1.mkdir()
+            d2.mkdir()
+            Image.new("RGB", (64, 36), (10, 20, 30)).save(d1 / "a.jpg")
+            Image.new("RGB", (64, 36), (20, 30, 40)).save(d1 / "b.png")
+            (d1 / "notes.txt").write_text("not an image", encoding="utf-8")
+            (d1 / "corrupt.webp").write_bytes(b"bad-webp-bytes")
+            Image.new("RGB", (64, 36), (30, 40, 50)).save(d2 / "c.bmp")
+            extra = tmp_path / "extra.jpeg"
+            Image.new("RGB", (64, 36), (40, 50, 60)).save(extra)
+
+            items = scan_folders([d1], [])
+            names = [it["name"] for it in items]
+            self.assertEqual(names, ["a.jpg", "b.png", "corrupt.webp"])
+
+            gm = GalleryModel(default_dir=d1)
+            self.assertTrue(gm.addFolder(str(d2)))
+            self.assertEqual(gm.addImageFile(str(extra)), str(extra.resolve()))
+            self.assertEqual(gm.addImageFile(str(d1 / "notes.txt")), "")
+
+            # Wait briefly for async scan thread
+            loop = QEventLoop()
+            QTimer.singleShot(250, loop.quit)
+            loop.exec()
+            self.assertEqual(gm.count, 5)
+
+    def test_independent_sddm_state_persistence_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_file = tmp_path / "sddm-wallpaper.json"
+            wall = tmp_path / "wall.png"
+            Image.new("RGB", (100, 100), (80, 90, 100)).save(wall)
+
+            m1 = StagedSettingsModel(state_file=state_file)
+            m1.selectedWallpaper = str(wall)
+            self.assertEqual(m1.selectedWallpaper, str(wall.resolve()))
+            m1.apply()
+            self.assertTrue(state_file.is_file())
+
+            # Invalid/unsupported file is rejected
+            bad = tmp_path / "readme.txt"
+            bad.write_text("hello", encoding="utf-8")
+            m1.selectedWallpaper = str(bad)
+            self.assertEqual(m1.selectedWallpaper, str(wall.resolve()))
+
+            # Reload in fresh instance
+            m2 = StagedSettingsModel(state_file=state_file)
+            self.assertEqual(m2.selectedWallpaper, str(wall.resolve()))
+
+    def test_processor_bridge_isolated_run_and_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cache_root = tmp_path / "sddm-cache"
+            wall = tmp_path / "wall.jpg"
+            Image.new("RGB", (320, 180), (20, 60, 120)).save(wall)
+
+            bridge = ProcessorBridge(sddm_cache_root=cache_root)
+            results: list[tuple[bool, str]] = []
+            bridge.finishedWithResult.connect(lambda ok, msg: results.append((ok, msg)))
+
+            # Missing file -> immediate error
+            bridge.generate(str(tmp_path / "missing.jpg"))
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0][0])
+
+            # Corrupt file -> QProcess exits non-zero cleanly without blocking
+            corrupt = tmp_path / "corrupt.jpg"
+            corrupt.write_bytes(b"not-an-image")
+            loop = QEventLoop()
+            bridge.finishedWithResult.connect(lambda *_: loop.quit())
+            bridge.generate(str(corrupt))
+            QTimer.singleShot(10000, loop.quit)
+            loop.exec()
+            self.assertEqual(len(results), 2)
+            self.assertFalse(results[1][0])
+            self.assertFalse(bridge.running)
+
+    def test_processor_bridge_real_isolated_generation_and_cancel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cache_root = tmp_path / "sddm-cache"
+            wall = tmp_path / "scene.jpg"
+            # Create a gradient image so depth model produces valid non-flat depth
+            img = Image.new("RGB", (640, 360))
+            px = img.load()
+            for y in range(360):
+                for x in range(640):
+                    px[x, y] = (int(x * 255 / 640), int(y * 255 / 360), 120)
+            img.save(wall)
+
+            bridge = ProcessorBridge(sddm_cache_root=cache_root)
+            results: list[tuple[bool, str]] = []
+            ticks = 0
+
+            def _tick() -> None:
+                nonlocal ticks
+                ticks += 1
+
+            timer = QTimer()
+            timer.setInterval(50)
+            timer.timeout.connect(_tick)
+            timer.start()
+
+            loop = QEventLoop()
+            bridge.finishedWithResult.connect(lambda ok, msg: (results.append((ok, msg)), loop.quit()))
+            bridge.generate(str(wall), "depth", 0.035, 0.012, 0.4, True)
+            QTimer.singleShot(30000, loop.quit)
+            loop.exec()
+            timer.stop()
+
+            self.assertEqual(len(results), 1)
+            self.assertTrue(results[0][0], results[0][1])
+            self.assertGreater(ticks, 5)  # GUI event loop stayed responsive during QProcess
+            self.assertTrue(bridge.hasGeneratedLayers)
+            self.assertTrue((cache_root / "current" / "bg.jpg").is_file())
+            self.assertTrue((cache_root / "current" / "fg.png").is_file())
+
+    def test_processor_bridge_cancel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cache_root = tmp_path / "sddm-cache"
+            wall = tmp_path / "scene.jpg"
+            Image.new("RGB", (640, 360), (40, 80, 120)).save(wall)
+
+            bridge = ProcessorBridge(sddm_cache_root=cache_root)
+            results: list[tuple[bool, str]] = []
+            loop = QEventLoop()
+            bridge.finishedWithResult.connect(lambda ok, msg: (results.append((ok, msg)), loop.quit()))
+            bridge.generate(str(wall), "depth", 0.035, 0.012, 0.4, True)
+            QTimer.singleShot(150, bridge.cancel)
+            QTimer.singleShot(5000, loop.quit)
+            loop.exec()
+
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0][0])
+            self.assertEqual(results[0][1], "Cancelled")
+            self.assertFalse(bridge.running)
+
+
+class DepthlockGuiStage4Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        QQuickStyle.setStyle("Fusion")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_privileged_helper_validation_symlink_and_preservation(self) -> None:
+        import json
+        import subprocess
+
+        helper = REPO_ROOT / "scripts" / "depthlock-sddm-config"
+        with tempfile.TemporaryDirectory() as tmp:
+            theme_dir = Path(tmp) / "theme"
+            theme_dir.mkdir()
+            conf_user = theme_dir / "theme.conf.user"
+            conf_user.write_text(
+                "# User comment\n[General]\nCustomKey=keep-me\nFont=OldFont\n\n[Custom]\nFoo=bar\n",
+                encoding="utf-8",
+            )
+
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_dir)
+
+            # 1. Reject unknown/dangerous keys
+            for bad_payload in [
+                {"SharedCacheDir": "/tmp/evil"},
+                {"BackgroundOverride": "/etc/passwd"},
+                {"ClockYRatio": 0.99},
+                {"ClockColor": "not-hex"},
+                {"Font": "Bad\n[Section]"},
+                {"Font": "Bad=Value"},
+            ]:
+                r = subprocess.run(
+                    [str(helper)],
+                    input=json.dumps(bad_payload),
+                    text=True,
+                    capture_output=True,
+                    env=env,
+                    check=False,
+                )
+                self.assertNotEqual(r.returncode, 0, f"Should reject {bad_payload}")
+
+            # 2. Valid update preserves unrelated keys, comments, and sections
+            r_ok = subprocess.run(
+                [str(helper)],
+                input=json.dumps({"Font": "Google Sans", "ClockYRatio": 0.40, "AccentColor": "#b7cef1"}),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=True,
+            )
+            self.assertIn('"ok": true', r_ok.stdout)
+            updated = conf_user.read_text(encoding="utf-8")
+            self.assertIn("# User comment", updated)
+            self.assertIn("CustomKey=keep-me", updated)
+            self.assertIn("Font=Google Sans", updated)
+            self.assertIn("ClockYRatio=0.400", updated)
+            self.assertIn("AccentColor=#B7CEF1", updated)
+            self.assertIn("[Custom]\nFoo=bar", updated)
+
+            # 3. Symlink safety: refuse symlinked theme.conf.user
+            conf_user.unlink()
+            secret = Path(tmp) / "secret.txt"
+            secret.write_text("untouched", encoding="utf-8")
+            conf_user.symlink_to(secret)
+            r_sym = subprocess.run(
+                [str(helper)],
+                input=json.dumps({"Font": "Sans"}),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(r_sym.returncode, 0)
+            self.assertEqual(secret.read_text(encoding="utf-8"), "untouched")
+
+    def test_helper_installer_test_mode(self) -> None:
+        import subprocess
+
+        install_helper = REPO_ROOT / "scripts" / "install-sddm-helper.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_DST"] = str(Path(tmp) / "libexec" / "depthlock-sddm-config")
+            env["DEPTHLOCK_POLICY_DST"] = str(Path(tmp) / "polkit" / "org.depthlock.sddm.configure.policy")
+            subprocess.run(["bash", str(install_helper)], env=env, check=True, capture_output=True, text=True)
+            self.assertTrue(Path(env["DEPTHLOCK_HELPER_DST"]).is_file())
+            self.assertTrue(Path(env["DEPTHLOCK_POLICY_DST"]).is_file())
+
+    def test_sddm_apply_coordinator_preserves_last_good_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            sddm_cache = t / "sddm-cache"
+            shared_cache = t / "shared-cache"
+            wall_good = t / "good.jpg"
+            img = Image.new("RGB", (640, 360))
+            px = img.load()
+            for y in range(360):
+                for x in range(640):
+                    px[x, y] = (int(x * 255 / 640), int(y * 255 / 360), 100)
+            img.save(wall_good)
+
+            coord = SddmApplyCoordinator(sddm_cache_root=sddm_cache, shared_cache_root=shared_cache)
+            results: list[tuple[bool, str]] = []
+            loop = QEventLoop()
+            coord.applyCompleted.connect(lambda ok, msg: (results.append((ok, msg)), loop.quit()))
+
+            # 1. Valid wallpaper publish
+            coord.startApply(str(wall_good), True, "depth", 0.035, 0.012, 0.4, {}, True, False)
+            QTimer.singleShot(30000, loop.quit)
+            loop.exec()
+            self.assertEqual(len(results), 1)
+            self.assertTrue(results[0][0], results[0][1])
+            good_target = (shared_cache / "current").resolve()
+            self.assertTrue((good_target / "bg.jpg").is_file())
+
+            # 2. Failed generation preserves previous working SDDM wallpaper
+            corrupt = t / "corrupt.jpg"
+            corrupt.write_bytes(b"bad-image")
+            coord.startApply(str(corrupt), False if False else True, "depth", 0.035, 0.012, 0.4, {}, True, False)
+            QTimer.singleShot(10000, loop.quit)
+            loop.exec()
+            self.assertEqual(len(results), 2)
+            self.assertFalse(results[1][0])
+            self.assertEqual((shared_cache / "current").resolve(), good_target)
+
+
+class DepthlockGuiStage5Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        QQuickStyle.setStyle("Fusion")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_clock_position_persistence_reset_and_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = Path(tmp) / "state.json"
+            m1 = StagedSettingsModel(state_file=state_file)
+            m1.clockXRatio = 0.25
+            m1.clockYRatio = 0.22
+            m1.clockVisible = False
+            self.assertTrue(m1.dirty)
+
+            # Reset restores applied position
+            m1.reset()
+            self.assertFalse(m1.dirty)
+            self.assertAlmostEqual(m1.clockXRatio, 0.500)
+            self.assertAlmostEqual(m1.clockYRatio, 0.380)
+            self.assertTrue(m1.clockVisible)
+
+            # Bounds clamping
+            m1.clockXRatio = -1.0
+            m1.clockYRatio = 2.0
+            self.assertAlmostEqual(m1.clockXRatio, 0.05)
+            self.assertAlmostEqual(m1.clockYRatio, 0.85)
+
+            # Commit via completeApply and verify persistence across restart
+            m1.clockXRatio = 0.72
+            m1.clockYRatio = 0.30
+            m1.completeApply(True, "Applied")
+            self.assertFalse(m1.dirty)
+
+            # Uncommitted staged edit should not overwrite persisted applied position
+            m1.clockXRatio = 0.15
+            self.assertTrue(m1.dirty)
+
+            m2 = StagedSettingsModel(state_file=state_file)
+            self.assertAlmostEqual(m2.clockXRatio, 0.72)
+            self.assertAlmostEqual(m2.clockYRatio, 0.30)
+
+    def test_preview_clock_sync_and_scaling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            detector = ThemeDetector()
+            model = StagedSettingsModel(state_file=t / "state.json")
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=t / "shared")
+            warnings: list[str] = []
+
+            engine = create_engine(self.app, detector, model, gallery, bridge, coord)
+            engine.warnings.connect(lambda w: warnings.extend([str(x.toString()) for x in w]))
+            win = engine.rootObjects()[0]
+            win.setProperty("currentPage", 3)
+            self.app.processEvents()
+
+            clocks = [
+                obj for obj in win.findChildren(QObject)
+                if obj.metaObject().className().startswith("DepthClock")
+            ]
+            self.assertEqual(len(clocks), 1)
+            clock = clocks[0]
+
+            model.clockXRatio = 0.25
+            model.clockYRatio = 0.25
+            self.app.processEvents()
+            x_left = clock.property("x")
+            y_top = clock.property("y")
+
+            model.clockXRatio = 0.75
+            model.clockYRatio = 0.45
+            self.app.processEvents()
+            self.assertGreater(clock.property("x"), x_left)
+            self.assertGreater(clock.property("y"), y_top)
+
+            # Resize window and verify zero QML warnings
+            win.setProperty("width", 780)
+            win.setProperty("height", 520)
+            self.app.processEvents()
+            self.assertEqual(warnings, [])
+            win.close()
+            self.app.processEvents()
+
+    def test_helper_validates_clock_x_y_and_visible(self) -> None:
+        import json
+        import subprocess
+
+        helper = REPO_ROOT / "scripts" / "depthlock-sddm-config"
+        with tempfile.TemporaryDirectory() as tmp:
+            theme_dir = Path(tmp) / "theme"
+            theme_dir.mkdir()
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_dir)
+
+            r = subprocess.run(
+                [str(helper)],
+                input=json.dumps({"ClockVisible": False, "ClockXRatio": 0.33, "ClockYRatio": 0.75}),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=True,
+            )
+            self.assertIn('"ok": true', r.stdout)
+            txt = (theme_dir / "theme.conf.user").read_text(encoding="utf-8")
+            self.assertIn("ClockVisible=false", txt)
+            self.assertIn("ClockXRatio=0.330", txt)
+            self.assertIn("ClockYRatio=0.750", txt)
+
+            for bad in [{"ClockVisible": "yes"}, {"ClockXRatio": 0.01}, {"ClockYRatio": 0.95}]:
+                r_bad = subprocess.run(
+                    [str(helper)], input=json.dumps(bad), text=True, capture_output=True, env=env, check=False
+                )
+                self.assertNotEqual(r_bad.returncode, 0)
+
+    def test_depth_disabled_publishes_transparent_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            wall = t / "wall.jpg"
+            Image.new("RGB", (320, 180), (10, 80, 140)).save(wall)
+            shared = t / "shared"
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=shared)
+            res = []
+            loop = QEventLoop()
+            coord.applyCompleted.connect(lambda ok, msg: (res.append((ok, msg)), loop.quit()))
+            coord.startApply(str(wall), False, "depth", 0.035, 0.012, 0.4, {}, True, False)
+            QTimer.singleShot(5000, loop.quit)
+            loop.exec()
+            self.assertEqual(len(res), 1)
+            self.assertTrue(res[0][0], res[0][1])
+            self.assertTrue((shared / "current" / "bg.jpg").is_file())
+            self.assertTrue((shared / "current" / "fg.png").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

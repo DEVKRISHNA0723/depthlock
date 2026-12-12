@@ -26,8 +26,13 @@ from depthlock.depth import (
     depth_to_foreground,
 )
 from depthlock.processor import build_preview, fit_cover, generate_layers
+from depthlock.publisher import (
+    is_shared_cache_ready,
+    publish_fallback_wallpaper,
+    publish_pair_to_shared_cache,
+)
 from depthlock.segmentation import postprocess_prediction
-from depthlock.watcher import read_active_wallpaper
+from depthlock.watcher import main as watcher_main, read_active_wallpaper
 
 
 class DepthlockTests(unittest.TestCase):
@@ -190,6 +195,209 @@ class DepthlockTests(unittest.TestCase):
                 state_dir.mkdir()
                 (state_dir / "path.txt").write_text(str(wall2), encoding="utf-8")
                 self.assertEqual(read_active_wallpaper(state_dir), wall2.resolve())
+
+    def test_shared_cache_atomic_publish_and_prune(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            shared_root = tmp_path / "shared"
+
+            for idx in range(4):
+                src_dir = tmp_path / f"src_{idx}"
+                src_dir.mkdir()
+                bg = src_dir / "bg.jpg"
+                fg = src_dir / "fg.png"
+                Image.new("RGB", (64, 36), (idx * 50, 100, 150)).save(bg)
+                Image.new("RGBA", (64, 36), (0, 0, 0, 0)).save(fg)
+                publish_pair_to_shared_cache(
+                    bg, fg, shared_root, entry_key=f"entry_{idx}", keep_entries=3
+                )
+
+            self.assertTrue(is_shared_cache_ready(shared_root))
+            self.assertEqual((shared_root / "current").resolve().name, "entry_3")
+            remaining = [p.name for p in (shared_root / "entries").iterdir() if p.is_dir()]
+            self.assertIn("entry_3", remaining)
+            self.assertLessEqual(len(remaining), 3)
+            self.assertEqual((shared_root / "current" / "bg.jpg").stat().st_mode & 0o777, 0o640)
+
+    def test_shared_cache_preserves_previous_on_publish_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            shared_root = tmp_path / "shared"
+            bg = tmp_path / "bg.jpg"
+            fg = tmp_path / "fg.png"
+            Image.new("RGB", (64, 36), (10, 20, 30)).save(bg)
+            Image.new("RGBA", (64, 36), (0, 0, 0, 0)).save(fg)
+            publish_pair_to_shared_cache(bg, fg, shared_root, entry_key="good_entry")
+
+            with self.assertRaises(FileNotFoundError):
+                publish_pair_to_shared_cache(
+                    tmp_path / "missing.jpg", fg, shared_root, entry_key="bad_entry"
+                )
+
+            self.assertEqual((shared_root / "current").resolve().name, "good_entry")
+            self.assertTrue(is_shared_cache_ready(shared_root))
+
+    def test_shared_cache_fallback_and_spaces_in_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            shared_root = tmp_path / "shared"
+            wall = tmp_path / "my test wallpaper.jpg"
+            Image.new("RGB", (400, 300), (20, 90, 140)).save(wall)
+
+            publish_fallback_wallpaper(wall, shared_root, width=320, height=180)
+            self.assertTrue(is_shared_cache_ready(shared_root))
+            with Image.open(shared_root / "current" / "bg.jpg") as bg_out:
+                self.assertEqual(bg_out.size, (320, 180))
+            with Image.open(shared_root / "current" / "fg.png") as fg_out:
+                self.assertEqual(fg_out.size, (320, 180))
+                self.assertEqual(fg_out.mode, "RGBA")
+                self.assertEqual(np.asarray(fg_out)[:, :, 3].max(), 0)
+
+    def test_watcher_publishes_to_shared_cache_and_falls_back(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            cache_dir = tmp_path / "user_cache"
+            shared_dir = tmp_path / "shared_cache"
+            state_dir.mkdir()
+            wall = tmp_path / "space wall.jpg"
+            Image.new("RGB", (320, 180), (50, 100, 150)).save(wall)
+            (state_dir / "path.txt").write_text(str(wall), encoding="utf-8")
+
+            # 1. Generation fails on empty shared cache -> fallback wallpaper published
+            with patch(
+                "depthlock.watcher.run_generation_subprocess",
+                return_value=(False, {"error": "mock failure"}),
+            ):
+                rc = watcher_main(
+                    [
+                        "--once",
+                        "--state-dir",
+                        str(state_dir),
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--shared-cache-dir",
+                        str(shared_dir),
+                        "--width",
+                        "320",
+                        "--height",
+                        "180",
+                    ]
+                )
+            self.assertEqual(rc, 1)
+            self.assertTrue(is_shared_cache_ready(shared_dir))
+            fallback_target = (shared_dir / "current").resolve()
+
+            # 2. Generation succeeds -> atomic switch to generated pair
+            gen_dir = cache_dir / "entry_abc"
+            gen_dir.mkdir(parents=True)
+            bg_gen = gen_dir / "bg.jpg"
+            fg_gen = gen_dir / "fg.png"
+            Image.new("RGB", (320, 180), (200, 10, 10)).save(bg_gen)
+            Image.new("RGBA", (320, 180), (200, 10, 10, 255)).save(fg_gen)
+            with patch(
+                "depthlock.watcher.run_generation_subprocess",
+                return_value=(
+                    True,
+                    {
+                        "cache_key": "entry_abc",
+                        "bg_path": str(bg_gen),
+                        "fg_path": str(fg_gen),
+                        "cache_hit": False,
+                    },
+                ),
+            ):
+                rc2 = watcher_main(
+                    [
+                        "--once",
+                        "--state-dir",
+                        str(state_dir),
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--shared-cache-dir",
+                        str(shared_dir),
+                    ]
+                )
+            self.assertEqual(rc2, 0)
+            self.assertNotEqual((shared_dir / "current").resolve(), fallback_target)
+            self.assertEqual((shared_dir / "current").resolve().name, "entry_abc")
+
+            # 3. Subsequent failure preserves existing successful shared pair
+            with patch(
+                "depthlock.watcher.run_generation_subprocess",
+                return_value=(False, {"error": "mock failure 2"}),
+            ):
+                rc3 = watcher_main(
+                    [
+                        "--once",
+                        "--state-dir",
+                        str(state_dir),
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--shared-cache-dir",
+                        str(shared_dir),
+                    ]
+                )
+            self.assertEqual(rc3, 1)
+            self.assertEqual((shared_dir / "current").resolve().name, "entry_abc")
+
+    def test_installer_and_rollback_exact_backup_restoration(self) -> None:
+        import os
+        import subprocess
+
+        repo_root = Path(__file__).resolve().parents[1]
+        install_sh = repo_root / "scripts" / "install-sddm.sh"
+        restore_sh = repo_root / "scripts" / "restore-sddm.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            conf_file = tmp_path / "etc" / "sddm.conf.d" / "theme.conf"
+            conf_file.parent.mkdir(parents=True)
+            original_content = (
+                "[General]\n"
+                "    InputMethod=\n"
+                "    # Custom comment preserved\n\n"
+                "[Theme]\n"
+                "    Current=sddm-astronaut-theme\n"
+                "    CursorTheme=breeze_cursors\n"
+            )
+            conf_file.write_text(original_content, encoding="utf-8")
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "DEPTHLOCK_TEST_MODE": "1",
+                    "DEPTHLOCK_CONF_FILE": str(conf_file),
+                    "DEPTHLOCK_STATE_DIR": str(tmp_path / "state"),
+                    "DEPTHLOCK_THEME_DST": str(tmp_path / "themes" / "depthlock"),
+                    "DEPTHLOCK_SHARED_CACHE": str(tmp_path / "shared_cache"),
+                }
+            )
+
+            # First install
+            r1 = subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertIn("Current=depthlock", conf_file.read_text(encoding="utf-8"))
+            self.assertIn("systemctl --user restart depthlock-watch.service", r1.stdout)
+            backups_after_1 = list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))
+            self.assertEqual(len(backups_after_1), 1)
+
+            # Repeated install should keep historical backup and preserve original restore target
+            subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            backups_after_2 = list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))
+            self.assertEqual(len(backups_after_2), 2)
+
+            # Rollback must restore exact original content and keep all historical backups
+            subprocess.run(["bash", str(restore_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(conf_file.read_text(encoding="utf-8"), original_content)
+            self.assertEqual(len(list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))), 2)
+
+            # Missing/invalid backup reference must fail safely without modifying conf_file
+            (tmp_path / "state" / "last-backup-ref").write_text("/nonexistent/backup.conf\n", encoding="utf-8")
+            r_bad = subprocess.run(["bash", str(restore_sh)], env=env, capture_output=True, text=True, check=False)
+            self.assertNotEqual(r_bad.returncode, 0)
+            self.assertEqual(conf_file.read_text(encoding="utf-8"), original_content)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Privileged helper to safely update whitelisted keys in SDDM theme.conf.user.
+
+Invoked via pkexec (Polkit action: org.depthlock.sddm.configure).
+Reads JSON from stdin, validates strictly against a whitelist, preserves
+unrelated keys/sections/comments, and writes atomically with fsync.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+PRODUCTION_THEME_DIR = Path("/usr/share/sddm/themes/depthlock")
+MAX_STDIN_BYTES = 16 * 1024
+HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+FORBIDDEN_CHARS_RE = re.compile(r"[\r\n\x00=\[\]]")
+
+WHITELISTED_KEYS = {
+    "Font",
+    "TimeFormat",
+    "DateFormat",
+    "ClockVisible",
+    "ClockXRatio",
+    "ClockYRatio",
+    "ClockColor",
+    "DateColor",
+    "AccentColor",
+}
+
+
+def resolve_theme_dir() -> Path:
+    """Return hardcoded production path when running as root; allow test override only when unprivileged."""
+    if os.geteuid() == 0:
+        return PRODUCTION_THEME_DIR
+    override = os.environ.get("DEPTHLOCK_HELPER_TEST_THEME_DIR")
+    if override and os.environ.get("DEPTHLOCK_TEST_MODE") == "1":
+        return Path(override).resolve()
+    return PRODUCTION_THEME_DIR
+
+
+def _validate_safe_string(key: str, val: Any, max_len: int) -> str:
+    if not isinstance(val, str):
+        raise ValueError(f"{key} must be a string")
+    cleaned = val.strip()
+    if not cleaned or len(cleaned) > max_len:
+        raise ValueError(f"{key} length must be 1..{max_len}")
+    if FORBIDDEN_CHARS_RE.search(cleaned):
+        raise ValueError(f"{key} contains forbidden characters")
+    return cleaned
+
+
+def validate_payload(raw: Any) -> dict[str, str]:
+    """Validate incoming JSON object and return normalized INI key->value strings."""
+    if not isinstance(raw, dict):
+        raise ValueError("Payload must be a JSON object")
+    if not raw:
+        raise ValueError("Payload must not be empty")
+
+    unknown = set(raw.keys()) - WHITELISTED_KEYS
+    if unknown:
+        raise ValueError(f"Unsupported configuration keys: {sorted(unknown)}")
+
+    validated: dict[str, str] = {}
+    for key, val in raw.items():
+        if key == "Font":
+            validated[key] = _validate_safe_string(key, val, 80)
+        elif key == "TimeFormat":
+            validated[key] = _validate_safe_string(key, val, 40)
+        elif key == "DateFormat":
+            validated[key] = _validate_safe_string(key, val, 60)
+        elif key == "ClockVisible":
+            if not isinstance(val, bool):
+                raise ValueError("ClockVisible must be a boolean")
+            validated[key] = "true" if val else "false"
+        elif key == "ClockXRatio":
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise ValueError("ClockXRatio must be a number")
+            ratio = float(val)
+            if not (0.05 <= ratio <= 0.95):
+                raise ValueError("ClockXRatio must be between 0.05 and 0.95")
+            validated[key] = f"{ratio:.3f}"
+        elif key == "ClockYRatio":
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise ValueError("ClockYRatio must be a number")
+            ratio = float(val)
+            if not (0.10 <= ratio <= 0.85):
+                raise ValueError("ClockYRatio must be between 0.10 and 0.85")
+            validated[key] = f"{ratio:.3f}"
+        elif key in ("ClockColor", "DateColor", "AccentColor"):
+            if not isinstance(val, str) or not HEX_COLOR_RE.match(val.strip()):
+                raise ValueError(f"{key} must be #RRGGBB or #AARRGGBB")
+            validated[key] = val.strip().upper()
+    return validated
+
+
+def merge_theme_conf_user(existing_text: str, updates: dict[str, str]) -> str:
+    """Update whitelisted keys under [General] while preserving unrelated lines/sections."""
+    lines = existing_text.splitlines()
+    out_lines: list[str] = []
+    in_general = False
+    saw_general = False
+    written_keys: set[str] = set()
+
+    def _flush_missing_keys() -> None:
+        for k, v in updates.items():
+            if k not in written_keys:
+                out_lines.append(f"{k}={v}")
+                written_keys.add(k)
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_general:
+                _flush_missing_keys()
+            section_name = stripped[1:-1].strip()
+            in_general = section_name == "General"
+            if in_general:
+                saw_general = True
+            out_lines.append(line)
+            continue
+
+        if in_general and stripped and not stripped.startswith("#") and not stripped.startswith(";") and "=" in line:
+            key = line.split("=", 1)[0].strip()
+            if key in updates:
+                out_lines.append(f"{key}={updates[key]}")
+                written_keys.add(key)
+                continue
+
+        out_lines.append(line)
+
+    if in_general:
+        _flush_missing_keys()
+
+    if not saw_general:
+        if out_lines and out_lines[-1].strip():
+            out_lines.append("")
+        out_lines.append("[General]")
+        _flush_missing_keys()
+
+    return "\n".join(out_lines) + "\n"
+
+
+def apply_config_updates(theme_dir: Path, updates: dict[str, str]) -> Path:
+    """Atomically write validated updates to <theme_dir>/theme.conf.user."""
+    if theme_dir.is_symlink() or not theme_dir.is_dir():
+        raise RuntimeError(f"Invalid theme directory: {theme_dir}")
+
+    target = theme_dir / "theme.conf.user"
+    if target.is_symlink():
+        raise RuntimeError(f"Refusing to write to symlink: {target}")
+
+    existing_text = ""
+    if target.exists():
+        if not target.is_file():
+            raise RuntimeError(f"Target is not a regular file: {target}")
+        existing_text = target.read_text(encoding="utf-8")
+
+    merged = merge_theme_conf_user(existing_text, updates)
+
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=theme_dir,
+            prefix=".theme.conf.user.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(merged)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+
+        os.chmod(tmp_path, 0o644)
+        if os.geteuid() == 0:
+            os.chown(tmp_path, 0, 0)
+        os.replace(tmp_path, target)
+        tmp_path = None
+
+        dir_fd = os.open(theme_dir, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+    return target
+
+
+def main() -> int:
+    raw_bytes = sys.stdin.buffer.read(MAX_STDIN_BYTES + 1)
+    if len(raw_bytes) > MAX_STDIN_BYTES:
+        print(json.dumps({"error": "Input exceeds maximum allowed size"}), file=sys.stderr)
+        return 2
+    try:
+        payload = json.loads(raw_bytes.decode("utf-8"))
+        updates = validate_payload(payload)
+        theme_dir = resolve_theme_dir()
+        target = apply_config_updates(theme_dir, updates)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError, RuntimeError) as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 1
+
+    print(json.dumps({"ok": True, "target": str(target), "updatedKeys": sorted(updates.keys())}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

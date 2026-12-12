@@ -1,0 +1,88 @@
+"""PyQt6 + Qt Quick application bootstrap for DepthLock Control Center."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from PyQt6.QtCore import QUrl
+from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtQml import QQmlApplicationEngine
+from PyQt6.QtQuickControls2 import QQuickStyle
+from PyQt6.QtWidgets import QApplication
+
+from depthlock_gui import __version__
+from depthlock_gui.gallery_model import GalleryModel
+from depthlock_gui.processor_bridge import ProcessorBridge
+from depthlock_gui.sddm_apply import SddmApplyCoordinator
+from depthlock_gui.state import StagedSettingsModel
+from depthlock_gui.theme import ThemeDetector
+
+
+def create_engine(
+    app: QApplication,
+    theme_detector: ThemeDetector,
+    settings_model: StagedSettingsModel,
+    gallery_model: GalleryModel | None = None,
+    processor_bridge: ProcessorBridge | None = None,
+    sddm_apply: SddmApplyCoordinator | None = None,
+) -> QQmlApplicationEngine:
+    """Create and configure the QQmlApplicationEngine with root context objects."""
+    if gallery_model is None:
+        gallery_model = GalleryModel(parent=app)
+        gallery_model.set_sources(settings_model.gallery_folders, settings_model.extra_files)
+    if processor_bridge is None:
+        processor_bridge = ProcessorBridge(parent=app)
+    if sddm_apply is None:
+        sddm_apply = SddmApplyCoordinator(parent=app)
+        sddm_apply.applyCompleted.connect(settings_model.completeApply)
+
+    gallery_model.foldersChanged.connect(
+        lambda: settings_model.set_gallery_sources(
+            gallery_model.folders,
+            [str(p) for p in gallery_model._extra_files],
+        )
+    )
+
+    engine = QQmlApplicationEngine()
+    ctx = engine.rootContext()
+    ctx.setContextProperty("themeDetector", theme_detector)
+    ctx.setContextProperty("settingsModel", settings_model)
+    ctx.setContextProperty("galleryModel", gallery_model)
+    ctx.setContextProperty("processorBridge", processor_bridge)
+    ctx.setContextProperty("sddmApply", sddm_apply)
+    ctx.setContextProperty("appVersion", __version__)
+
+    qml_dir = Path(__file__).resolve().parent / "qml"
+    engine.addImportPath(str(qml_dir))
+    main_qml = qml_dir / "MainWindow.qml"
+    engine.load(QUrl.fromLocalFile(str(main_qml)))
+    return engine
+
+
+def main(argv: list[str] | None = None) -> int:
+    QQuickStyle.setStyle("Fusion")
+    QGuiApplication.setApplicationName("DepthLock Control Center")
+    QGuiApplication.setOrganizationName("DepthLock")
+    QGuiApplication.setDesktopFileName("depthlock-control-center")
+
+    app = QApplication(argv if argv is not None else sys.argv)
+    theme_detector = ThemeDetector(parent=app)
+    settings_model = StagedSettingsModel(parent=app)
+    gallery_model = GalleryModel(parent=app)
+    gallery_model.set_sources(settings_model.gallery_folders, settings_model.extra_files)
+    processor_bridge = ProcessorBridge(parent=app)
+
+    engine = create_engine(app, theme_detector, settings_model, gallery_model, processor_bridge)
+    if not engine.rootObjects():
+        return 1
+
+    if os.environ.get("DEPTHLOCK_GUI_SMOKE_EXIT") == "1":
+        return 0
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

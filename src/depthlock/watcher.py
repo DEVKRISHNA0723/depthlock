@@ -19,6 +19,13 @@ import sys
 import time
 from pathlib import Path
 
+from depthlock.publisher import (
+    DEFAULT_SHARED_CACHE_DIR,
+    is_shared_cache_ready,
+    publish_fallback_wallpaper,
+    publish_pair_to_shared_cache,
+)
+
 IN_CLOSE_WRITE = 0x00000008
 IN_CREATE = 0x00000100
 IN_DELETE = 0x00000200
@@ -50,6 +57,22 @@ def get_cache_dir(explicit: str | Path | None = None) -> Path:
     xdg_cache = os.environ.get("XDG_CACHE_HOME")
     base = Path(xdg_cache).expanduser() if xdg_cache else Path.home() / ".cache"
     return (base / "depthlock").resolve()
+
+
+def get_shared_cache_dir(explicit: str | Path | None = None) -> Path | None:
+    """Return the SDDM-readable shared cache directory if configured or writable."""
+    if explicit:
+        if str(explicit).lower() in ("none", "off", "disabled"):
+            return None
+        return Path(explicit).expanduser().resolve()
+    env_dir = os.environ.get("DEPTHLOCK_SHARED_CACHE_DIR")
+    if env_dir:
+        if env_dir.lower() in ("none", "off", "disabled"):
+            return None
+        return Path(env_dir).expanduser().resolve()
+    if DEFAULT_SHARED_CACHE_DIR.is_dir() and os.access(DEFAULT_SHARED_CACHE_DIR, os.W_OK | os.X_OK):
+        return DEFAULT_SHARED_CACHE_DIR
+    return None
 
 
 def read_active_wallpaper(state_dir: Path) -> Path | None:
@@ -168,6 +191,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--state-dir", help="Override wallpaper state directory.")
     parser.add_argument("--cache-dir", help="Override depthlock cache directory.")
+    parser.add_argument(
+        "--shared-cache-dir",
+        help="Optional SDDM-readable shared cache directory (default: /var/cache/depthlock if writable).",
+    )
     parser.add_argument("--model", help="Override ONNX model path.")
     parser.add_argument("--mode", choices=["depth", "isnet"], default="depth")
     parser.add_argument("--width", type=int, default=1920)
@@ -192,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
 
     state_dir = get_state_dir(args.state_dir)
     cache_root = get_cache_dir(args.cache_dir)
+    shared_root = get_shared_cache_dir(args.shared_cache_dir)
 
     stop_requested = False
 
@@ -209,12 +237,33 @@ def main(argv: list[str] | None = None) -> int:
         wall = read_active_wallpaper(state_dir)
         if wall is None:
             return True
-        if wall == last_wallpaper and _current_cache_ready(cache_root):
+        shared_ready = shared_root is None or is_shared_cache_ready(shared_root)
+        if wall == last_wallpaper and _current_cache_ready(cache_root) and shared_ready:
             return True
 
         ok, info = run_generation_subprocess(wall, args)
         if ok:
             last_wallpaper = wall
+            shared_published = False
+            if shared_root is not None:
+                bg_src = Path(str(info.get("bg_path") or (cache_root / "current" / "bg.jpg")))
+                fg_src = Path(str(info.get("fg_path") or (cache_root / "current" / "fg.png")))
+                entry_key = str(info["cache_key"]) if info.get("cache_key") else None
+                try:
+                    publish_pair_to_shared_cache(
+                        bg_path=bg_src,
+                        fg_path=fg_src,
+                        shared_root=shared_root,
+                        entry_key=entry_key,
+                        meta=info,
+                    )
+                    shared_published = True
+                except (OSError, RuntimeError, FileNotFoundError) as exc:
+                    print(
+                        json.dumps({"event": "shared_publish_error", "wallpaper": str(wall), "detail": str(exc)}),
+                        file=sys.stderr,
+                        flush=True,
+                    )
             print(
                 json.dumps(
                     {
@@ -223,11 +272,21 @@ def main(argv: list[str] | None = None) -> int:
                         "cache_hit": info.get("cache_hit"),
                         "elapsed_seconds": info.get("elapsed_seconds"),
                         "peak_rss_mb": info.get("peak_rss_mb"),
+                        "shared_published": shared_published,
                     }
                 ),
                 flush=True,
             )
         else:
+            if shared_root is not None and not is_shared_cache_ready(shared_root):
+                try:
+                    publish_fallback_wallpaper(wall, shared_root, width=args.width, height=args.height)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    print(
+                        json.dumps({"event": "shared_fallback_error", "wallpaper": str(wall), "detail": str(exc)}),
+                        file=sys.stderr,
+                        flush=True,
+                    )
             print(
                 json.dumps({"event": "error", "wallpaper": str(wall), "detail": info.get("error")}),
                 file=sys.stderr,

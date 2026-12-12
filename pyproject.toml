@@ -18,6 +18,7 @@ dependencies = [
 [project.scripts]
 depthlock-gen = "depthlock.cli:main"
 depthlock-watch = "depthlock.watcher:main"
+depthlock-control-center = "depthlock_gui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
