@@ -1,5 +1,3 @@
-"""Staged settings model with independent SDDM wallpaper & appearance persistence."""
-
 from __future__ import annotations
 
 import json
@@ -11,19 +9,22 @@ from typing import Any
 from PyQt6.QtCore import QObject, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 
 from depthlock_gui.gallery_model import is_supported_image
+from depthlock_gui.key_specs import (
+    KEY_SPECS,
+    STATE_KEY_SPECS,
+    build_default_settings,
+    clamp_or_normalize_state_value,
+    get_helper_sddm_specs,
+    parse_ini_value,
+    validate_state_value,
+)
 
 DEFAULT_WALLPAPER_DIR = str((Path.home() / "Pictures" / "Wallpapers").expanduser())
+DEFAULT_SDDM_THEME_DIR = Path("/usr/share/sddm/themes/depthlock")
 
-APPEARANCE_KEYS = (
-    "fontFamily",
-    "timeFormat",
-    "dateFormat",
-    "clockVisible",
-    "clockXRatio",
-    "clockYRatio",
-    "clockColor",
-    "dateColor",
-    "accentColor",
+APPEARANCE_KEYS = tuple(
+    str(spec["state_key"])
+    for spec in get_helper_sddm_specs().values()
 )
 
 WALLPAPER_DEPTH_KEYS = (
@@ -38,25 +39,11 @@ WALLPAPER_DEPTH_KEYS = (
 DEFAULT_SETTINGS: dict[str, Any] = {
     "wallpaperDir": DEFAULT_WALLPAPER_DIR,
     "selectedWallpaper": "",
-    "fontFamily": "Google Sans",
-    "timeFormat": "HH:mm",
-    "dateFormat": "dddd d MMMM",
-    "clockVisible": True,
-    "clockXRatio": 0.500,
-    "clockYRatio": 0.380,
-    "clockColor": "#FFFFFF",
-    "dateColor": "#E6FFFFFF",
-    "accentColor": "#B7CEF1",
-    "depthEnabled": True,
-    "mode": "depth",
-    "nearThreshold": 0.035,
-    "farThreshold": 0.012,
-    "featherRadius": 0.40,
+    **build_default_settings(),
 }
 
 
 def get_sddm_state_file(explicit: Path | None = None) -> Path:
-    """Return ~/.local/state/depthlock/sddm-wallpaper.json (or test override)."""
     if explicit is not None:
         return explicit.expanduser().resolve()
     env_file = os.environ.get("DEPTHLOCK_GUI_STATE_FILE")
@@ -67,27 +54,85 @@ def get_sddm_state_file(explicit: Path | None = None) -> Path:
     return (base / "depthlock" / "sddm-wallpaper.json").resolve()
 
 
-class StagedSettingsModel(QObject):
-    """Holds applied vs. staged SDDM settings and independent state."""
+def get_sddm_theme_dir(explicit: Path | None = None) -> Path | None:
+    if explicit is not None:
+        return explicit.expanduser().resolve()
+    env_dir = os.environ.get("DEPTHLOCK_GUI_SDDM_THEME_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    return DEFAULT_SDDM_THEME_DIR
 
+
+def _read_ini_general(path: Path) -> dict[str, str]:
+    if not path.is_file() or path.is_symlink():
+        return {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return {}
+    in_general = False
+    found: dict[str, str] = {}
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+            continue
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_general = stripped[1:-1].strip() == "General"
+            continue
+        if in_general and "=" in line:
+            k, v = line.split("=", 1)
+            found[k.strip()] = v.strip()
+    return found
+
+
+def load_sddm_theme_overrides(theme_dir: Path) -> dict[str, Any]:
+    if not theme_dir.is_dir():
+        return {}
+    merged_ini: dict[str, str] = {}
+    merged_ini.update(_read_ini_general(theme_dir / "theme.conf"))
+    merged_ini.update(_read_ini_general(theme_dir / "theme.conf.user"))
+    parsed: dict[str, Any] = {}
+    helper_specs = get_helper_sddm_specs()
+    for sddm_key, spec in helper_specs.items():
+        if sddm_key not in merged_ini:
+            continue
+        ok, val = parse_ini_value(sddm_key, merged_ini[sddm_key])
+        if ok:
+            parsed[str(spec["state_key"])] = val
+    return parsed
+
+
+class StagedSettingsModel(QObject):
     stagedChanged = pyqtSignal()
     appliedChanged = pyqtSignal()
     dirtyChanged = pyqtSignal()
     statusMessageChanged = pyqtSignal()
+    validationChanged = pyqtSignal()
 
     def __init__(
         self,
         state_file: Path | None = None,
+        sddm_theme_dir: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._state_file = get_sddm_state_file(state_file)
+        if sddm_theme_dir is not None or os.environ.get("DEPTHLOCK_GUI_SDDM_THEME_DIR"):
+            self._sddm_theme_dir = get_sddm_theme_dir(sddm_theme_dir)
+        elif state_file is None and not os.environ.get("DEPTHLOCK_GUI_STATE_FILE"):
+            self._sddm_theme_dir = get_sddm_theme_dir(None)
+        else:
+            self._sddm_theme_dir = None
+
         self._applied: dict[str, Any] = deepcopy(DEFAULT_SETTINGS)
         self._staged: dict[str, Any] = deepcopy(DEFAULT_SETTINGS)
         self._gallery_folders: list[str] = [DEFAULT_WALLPAPER_DIR]
         self._extra_files: list[str] = []
         self._status_message = "Ready"
+        self._validation_errors: dict[str, str] = {}
         self._load_state_file()
+        self._reconcile_sddm_theme()
+        self._recompute_validation(emit_signal=False)
 
     def _load_state_file(self) -> None:
         if not self._state_file.is_file():
@@ -134,11 +179,20 @@ class StagedSettingsModel(QObject):
             *APPEARANCE_KEYS,
         ):
             if key in raw:
-                self._applied[key] = raw[key]
-                self._staged[key] = raw[key]
+                ok, norm = clamp_or_normalize_state_value(key, raw[key])
+                if ok and validate_state_value(key, norm) == "":
+                    self._applied[key] = norm
+                    self._staged[key] = norm
+
+    def _reconcile_sddm_theme(self) -> None:
+        if self._sddm_theme_dir is None:
+            return
+        reconciled = load_sddm_theme_overrides(self._sddm_theme_dir)
+        for state_key, value in reconciled.items():
+            self._applied[state_key] = value
+            self._staged[state_key] = value
 
     def save_state_file(self) -> None:
-        """Atomically persist applied SDDM state & gallery sources."""
         self._state_file.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "selectedWallpaper": self._applied["selectedWallpaper"],
@@ -154,6 +208,17 @@ class StagedSettingsModel(QObject):
         tmp = self._state_file.parent / f".{self._state_file.name}.{os.getpid()}.tmp"
         tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self._state_file)
+
+    def _recompute_validation(self, emit_signal: bool = True) -> None:
+        errors: dict[str, str] = {}
+        for state_key in STATE_KEY_SPECS:
+            err = validate_state_value(state_key, self._staged.get(state_key))
+            if err:
+                errors[state_key] = err
+        if errors != self._validation_errors:
+            self._validation_errors = errors
+            if emit_signal:
+                self.validationChanged.emit()
 
     @property
     def gallery_folders(self) -> list[str]:
@@ -176,6 +241,7 @@ class StagedSettingsModel(QObject):
         return self._staged != self._applied
 
     def _emit_all_changed(self) -> None:
+        self._recompute_validation(emit_signal=True)
         self.stagedChanged.emit()
         self.dirtyChanged.emit()
 
@@ -186,6 +252,18 @@ class StagedSettingsModel(QObject):
     @pyqtProperty(str, notify=statusMessageChanged)
     def statusMessage(self) -> str:
         return self._status_message
+
+    @pyqtProperty("QVariantMap", notify=validationChanged)
+    def validationErrors(self) -> dict[str, str]:
+        return dict(self._validation_errors)
+
+    @pyqtProperty(bool, notify=validationChanged)
+    def hasValidationErrors(self) -> bool:
+        return bool(self._validation_errors)
+
+    @pyqtProperty("QVariantMap", constant=True)
+    def keySpecs(self) -> dict[str, Any]:
+        return deepcopy(STATE_KEY_SPECS)
 
     def _set_status(self, msg: str) -> None:
         if self._status_message != msg:
@@ -264,8 +342,9 @@ class StagedSettingsModel(QObject):
 
     @clockXRatio.setter
     def clockXRatio(self, value: float) -> None:
-        clamped = round(max(0.05, min(0.95, float(value))), 3)
-        self._update_field("clockXRatio", clamped)
+        ok, clamped = clamp_or_normalize_state_value("clockXRatio", float(value))
+        if ok:
+            self._update_field("clockXRatio", clamped)
 
     @pyqtProperty(float, notify=stagedChanged)
     def clockYRatio(self) -> float:
@@ -273,8 +352,9 @@ class StagedSettingsModel(QObject):
 
     @clockYRatio.setter
     def clockYRatio(self, value: float) -> None:
-        clamped = round(max(0.10, min(0.85, float(value))), 3)
-        self._update_field("clockYRatio", clamped)
+        ok, clamped = clamp_or_normalize_state_value("clockYRatio", float(value))
+        if ok:
+            self._update_field("clockYRatio", clamped)
 
     @pyqtProperty(str, notify=stagedChanged)
     def clockColor(self) -> str:
@@ -314,8 +394,9 @@ class StagedSettingsModel(QObject):
 
     @mode.setter
     def mode(self, value: str) -> None:
-        if value in ("depth", "isnet"):
-            self._update_field("mode", value)
+        ok, normalized = clamp_or_normalize_state_value("mode", value)
+        if ok:
+            self._update_field("mode", normalized)
 
     @pyqtProperty(float, notify=stagedChanged)
     def nearThreshold(self) -> float:
@@ -323,8 +404,9 @@ class StagedSettingsModel(QObject):
 
     @nearThreshold.setter
     def nearThreshold(self, value: float) -> None:
-        clamped = round(max(0.0, min(1.0, float(value))), 3)
-        self._update_field("nearThreshold", clamped)
+        ok, clamped = clamp_or_normalize_state_value("nearThreshold", float(value))
+        if ok:
+            self._update_field("nearThreshold", clamped)
 
     @pyqtProperty(float, notify=stagedChanged)
     def farThreshold(self) -> float:
@@ -332,8 +414,9 @@ class StagedSettingsModel(QObject):
 
     @farThreshold.setter
     def farThreshold(self, value: float) -> None:
-        clamped = round(max(0.0, min(1.0, float(value))), 3)
-        self._update_field("farThreshold", clamped)
+        ok, clamped = clamp_or_normalize_state_value("farThreshold", float(value))
+        if ok:
+            self._update_field("farThreshold", clamped)
 
     @pyqtProperty(float, notify=stagedChanged)
     def featherRadius(self) -> float:
@@ -341,15 +424,45 @@ class StagedSettingsModel(QObject):
 
     @featherRadius.setter
     def featherRadius(self, value: float) -> None:
-        clamped = round(max(0.0, min(10.0, float(value))), 2)
-        self._update_field("featherRadius", clamped)
+        ok, clamped = clamp_or_normalize_state_value("featherRadius", float(value))
+        if ok:
+            self._update_field("featherRadius", clamped)
 
     def _update_field(self, key: str, value: Any) -> None:
         if self._staged.get(key) == value:
             return
         self._staged[key] = value
         self._emit_all_changed()
-        self._set_status("Unsaved staged changes — click Apply to commit")
+        self._set_status("Unsaved changes")
+
+    @pyqtSlot(str, "QVariant", result=str)
+    def validateField(self, state_key: str, value: Any) -> str:
+        return validate_state_value(state_key, value)
+
+    @pyqtSlot(str, result=str)
+    def fieldError(self, state_key: str) -> str:
+        return self._validation_errors.get(state_key, "")
+
+    @pyqtSlot(str, result="QVariantMap")
+    def specFor(self, state_key: str) -> dict[str, Any]:
+        return deepcopy(STATE_KEY_SPECS.get(state_key, {}))
+
+    @pyqtSlot(str)
+    def resetField(self, state_key: str) -> None:
+        if state_key in DEFAULT_SETTINGS:
+            self._update_field(state_key, deepcopy(DEFAULT_SETTINGS[state_key]))
+
+    @pyqtSlot("QVariantList")
+    def resetSection(self, state_keys: list[Any]) -> None:
+        changed = False
+        for key in state_keys:
+            k = str(key)
+            if k in DEFAULT_SETTINGS and self._staged.get(k) != DEFAULT_SETTINGS[k]:
+                self._staged[k] = deepcopy(DEFAULT_SETTINGS[k])
+                changed = True
+        if changed:
+            self._emit_all_changed()
+            self._set_status("Section defaults staged")
 
     @pyqtSlot(result="QVariantList")
     def changedKeys(self) -> list[str]:
@@ -357,18 +470,14 @@ class StagedSettingsModel(QObject):
 
     @pyqtSlot(result="QVariantMap")
     def appearancePayload(self) -> dict[str, Any]:
-        """Return whitelisted SDDM theme.conf.user keys for staged values."""
-        return {
-            "Font": self._staged["fontFamily"],
-            "TimeFormat": self._staged["timeFormat"],
-            "DateFormat": self._staged["dateFormat"],
-            "ClockVisible": bool(self._staged["clockVisible"]),
-            "ClockXRatio": self._staged["clockXRatio"],
-            "ClockYRatio": self._staged["clockYRatio"],
-            "ClockColor": self._staged["clockColor"],
-            "DateColor": self._staged["dateColor"],
-            "AccentColor": self._staged["accentColor"],
-        }
+        payload: dict[str, Any] = {}
+        for sddm_key, spec in get_helper_sddm_specs().items():
+            state_key = str(spec["state_key"])
+            val = self._staged[state_key]
+            if spec.get("type") == "bool":
+                val = bool(val)
+            payload[sddm_key] = val
+        return payload
 
     @pyqtSlot(result=bool)
     def needsWallpaperPublish(self) -> bool:
@@ -393,7 +502,6 @@ class StagedSettingsModel(QObject):
 
     @pyqtSlot(bool, str)
     def completeApply(self, ok: bool, message: str) -> None:
-        """Commit staged state to applied ONLY after Apply operations succeed."""
         if ok:
             self._applied = deepcopy(self._staged)
             self.save_state_file()
@@ -403,7 +511,6 @@ class StagedSettingsModel(QObject):
 
     @pyqtSlot()
     def apply(self) -> None:
-        """Commit staged state (used in unit tests or when no external action is needed)."""
         if not self._is_dirty():
             return
         self._applied = deepcopy(self._staged)
@@ -414,7 +521,6 @@ class StagedSettingsModel(QObject):
 
     @pyqtSlot()
     def reset(self) -> None:
-        """Discard staged edits and revert to last applied state without applying."""
         if not self._is_dirty():
             return
         self._staged = deepcopy(self._applied)
@@ -423,8 +529,7 @@ class StagedSettingsModel(QObject):
 
     @pyqtSlot()
     def restoreDefaults(self) -> None:
-        """Stage factory default values without applying immediately."""
         self._staged = deepcopy(DEFAULT_SETTINGS)
         self._emit_all_changed()
         if self._is_dirty():
-            self._set_status("Defaults staged — click Apply to commit")
+            self._set_status("Defaults staged")

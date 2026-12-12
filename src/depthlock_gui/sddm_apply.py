@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QGuiApplication
 
 from depthlock.publisher import (
     DEFAULT_SHARED_CACHE_DIR,
@@ -32,11 +33,10 @@ def get_shared_cache_root(explicit: Path | None = None) -> Path:
 
 
 class SddmApplyCoordinator(QObject):
-    """Coordinates staged Apply to /var/cache/depthlock and SDDM theme.conf.user."""
-
     applyingChanged = pyqtSignal()
     statusChanged = pyqtSignal()
     applyCompleted = pyqtSignal(bool, str)
+    helperStatusChanged = pyqtSignal()
 
     def __init__(
         self,
@@ -55,6 +55,7 @@ class SddmApplyCoordinator(QObject):
         self._status = ""
         self._pending_appearance: dict[str, Any] | None = None
         self._pending_wallpaper = ""
+        self._helper_missing_alert = False
 
     @pyqtProperty(bool, notify=applyingChanged)
     def applying(self) -> bool:
@@ -63,6 +64,34 @@ class SddmApplyCoordinator(QObject):
     @pyqtProperty(str, notify=statusChanged)
     def status(self) -> str:
         return self._status
+
+    @pyqtProperty(bool, notify=helperStatusChanged)
+    def helperInstalled(self) -> bool:
+        return self._helper_bin.is_file()
+
+    @pyqtProperty(bool, notify=helperStatusChanged)
+    def helperMissingAlert(self) -> bool:
+        return self._helper_missing_alert and not self._helper_bin.is_file()
+
+    @pyqtProperty(str, constant=True)
+    def helperInstallCommand(self) -> str:
+        return "sudo ./scripts/install-sddm-helper.sh"
+
+    @pyqtSlot()
+    def refreshHelperStatus(self) -> None:
+        if self._helper_bin.is_file():
+            self._helper_missing_alert = False
+        self.helperStatusChanged.emit()
+
+    @pyqtSlot(result=bool)
+    def copyHelperCommand(self) -> bool:
+        app = QGuiApplication.instance()
+        if app is not None:
+            clipboard = QGuiApplication.clipboard()
+            if clipboard is not None:
+                clipboard.setText(self.helperInstallCommand)
+                return True
+        return False
 
     def _set_status(self, text: str) -> None:
         if self._status != text:
@@ -208,9 +237,11 @@ class SddmApplyCoordinator(QObject):
             return
 
         if not self._helper_bin.is_file():
+            self._helper_missing_alert = True
+            self.helperStatusChanged.emit()
             self._finish(
                 False,
-                f"Privileged helper not installed at {self._helper_bin}. Run: sudo ./scripts/install-sddm-helper.sh",
+                f"Privileged helper not installed at {self._helper_bin}. Run: {self.helperInstallCommand}",
             )
             return
 

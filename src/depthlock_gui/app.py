@@ -1,5 +1,3 @@
-"""PyQt6 + Qt Quick application bootstrap for DepthLock Control Center."""
-
 from __future__ import annotations
 
 import os
@@ -18,6 +16,7 @@ from depthlock_gui.processor_bridge import ProcessorBridge
 from depthlock_gui.sddm_apply import SddmApplyCoordinator
 from depthlock_gui.state import StagedSettingsModel
 from depthlock_gui.theme import ThemeDetector
+from depthlock_gui.ui_prefs import UiPreferencesModel
 
 
 def create_engine(
@@ -27,8 +26,8 @@ def create_engine(
     gallery_model: GalleryModel | None = None,
     processor_bridge: ProcessorBridge | None = None,
     sddm_apply: SddmApplyCoordinator | None = None,
+    ui_prefs: UiPreferencesModel | None = None,
 ) -> QQmlApplicationEngine:
-    """Create and configure the QQmlApplicationEngine with root context objects."""
     if gallery_model is None:
         gallery_model = GalleryModel(parent=app)
         gallery_model.set_sources(settings_model.gallery_folders, settings_model.extra_files)
@@ -37,6 +36,8 @@ def create_engine(
     if sddm_apply is None:
         sddm_apply = SddmApplyCoordinator(parent=app)
         sddm_apply.applyCompleted.connect(settings_model.completeApply)
+    if ui_prefs is None:
+        ui_prefs = UiPreferencesModel(parent=app)
 
     gallery_model.foldersChanged.connect(
         lambda: settings_model.set_gallery_sources(
@@ -52,6 +53,7 @@ def create_engine(
     ctx.setContextProperty("galleryModel", gallery_model)
     ctx.setContextProperty("processorBridge", processor_bridge)
     ctx.setContextProperty("sddmApply", sddm_apply)
+    ctx.setContextProperty("uiPrefs", ui_prefs)
     ctx.setContextProperty("appVersion", __version__)
 
     qml_dir = Path(__file__).resolve().parent / "qml"
@@ -69,12 +71,20 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication(argv if argv is not None else sys.argv)
     theme_detector = ThemeDetector(parent=app)
+    ui_prefs = UiPreferencesModel(parent=app)
     settings_model = StagedSettingsModel(parent=app)
     gallery_model = GalleryModel(parent=app)
     gallery_model.set_sources(settings_model.gallery_folders, settings_model.extra_files)
     processor_bridge = ProcessorBridge(parent=app)
 
-    engine = create_engine(app, theme_detector, settings_model, gallery_model, processor_bridge)
+    engine = create_engine(
+        app,
+        theme_detector,
+        settings_model,
+        gallery_model,
+        processor_bridge,
+        ui_prefs=ui_prefs,
+    )
     if not engine.rootObjects():
         return 1
 

@@ -114,8 +114,8 @@ ScrollView {
                         MinimalSlider {
                             tokens: page.tokens
                             Layout.fillWidth: true
-                            from: 0.05
-                            to: 0.95
+                            from: settingsModel.keySpecs.clockXRatio.min
+                            to: settingsModel.keySpecs.clockXRatio.max
                             stepSize: 0.005
                             value: settingsModel.clockXRatio
                             enabled: settingsModel.clockVisible
@@ -155,8 +155,8 @@ ScrollView {
                         MinimalSlider {
                             tokens: page.tokens
                             Layout.fillWidth: true
-                            from: 0.10
-                            to: 0.85
+                            from: settingsModel.keySpecs.clockYRatio.min
+                            to: settingsModel.keySpecs.clockYRatio.max
                             stepSize: 0.005
                             value: settingsModel.clockYRatio
                             enabled: settingsModel.clockVisible

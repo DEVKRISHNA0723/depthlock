@@ -8,8 +8,8 @@ import "pages"
 ApplicationWindow {
     id: win
     visible: true
-    width: 1040
-    height: 680
+    width: typeof uiPrefs !== "undefined" ? uiPrefs.windowWidth : 1040
+    height: typeof uiPrefs !== "undefined" ? uiPrefs.windowHeight : 680
     minimumWidth: 780
     minimumHeight: 520
     title: "DepthLock Control Center" + (settingsModel.dirty ? " *" : "")
@@ -19,7 +19,19 @@ ApplicationWindow {
         id: tokens
     }
 
-    property int currentPage: 0
+    property int currentPage: typeof uiPrefs !== "undefined" ? Math.max(0, Math.min(3, uiPrefs.lastPage)) : 0
+    onCurrentPageChanged: {
+        if (typeof uiPrefs !== "undefined" && uiPrefs.lastPage !== currentPage)
+            uiPrefs.lastPage = currentPage
+    }
+    onWidthChanged: {
+        if (typeof uiPrefs !== "undefined" && visible && width >= minimumWidth)
+            uiPrefs.windowWidth = width
+    }
+    onHeightChanged: {
+        if (typeof uiPrefs !== "undefined" && visible && height >= minimumHeight)
+            uiPrefs.windowHeight = height
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -58,7 +70,61 @@ ApplicationWindow {
                 PreviewPage { tokens: tokens }
             }
 
-            // Staged changes footer bar
+            Rectangle {
+                id: missingHelperBanner
+                Layout.fillWidth: true
+                visible: sddmApply.helperMissingAlert || (!sddmApply.helperInstalled && settingsModel.needsAppearanceWrite())
+                implicitHeight: helperBannerRow.implicitHeight + 16
+                color: tokens.warningBg
+
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: tokens.warningBorder
+                }
+
+                RowLayout {
+                    id: helperBannerRow
+                    anchors.fill: parent
+                    anchors.leftMargin: 28
+                    anchors.rightMargin: 28
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 8
+                    spacing: 12
+
+                    Label {
+                        text: "SDDM helper not installed. Run in terminal: " + sddmApply.helperInstallCommand
+                        color: tokens.warningText
+                        font.family: tokens.sansFont
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    MinimalButton {
+                        id: copyHelperBtn
+                        tokens: tokens
+                        text: copied ? "Copied" : "Copy Command"
+                        variant: "secondary"
+                        size: "sm"
+                        property bool copied: false
+                        onClicked: {
+                            if (sddmApply.copyHelperCommand()) {
+                                copied = true
+                                copyResetTimer.restart()
+                            }
+                        }
+                        Timer {
+                            id: copyResetTimer
+                            interval: 2000
+                            onTriggered: copyHelperBtn.copied = false
+                        }
+                    }
+                }
+            }
+
             Rectangle {
                 Layout.fillWidth: true
                 height: 56
@@ -131,7 +197,7 @@ ApplicationWindow {
                         text: "Apply Changes"
                         variant: "primary"
                         size: "sm"
-                        enabled: settingsModel.dirty && !sddmApply.applying
+                        enabled: settingsModel.dirty && !settingsModel.hasValidationErrors && !sddmApply.applying
                         onClicked: confirmApplyDialog.open()
                     }
                 }

@@ -3,7 +3,15 @@ import QtQuick
 QtObject {
     id: tokens
 
-    property bool dark: typeof themeDetector !== "undefined" ? themeDetector.isDark : true
+    property bool dark: {
+        if (typeof uiPrefs !== "undefined") {
+            if (uiPrefs.themeMode === "dark")
+                return true
+            if (uiPrefs.themeMode === "light")
+                return false
+        }
+        return typeof themeDetector !== "undefined" ? themeDetector.isDark : true
+    }
 
     // Font resolution: prefer modern geometric sans & crisp monospace when installed
     readonly property var _installedFonts: Qt.fontFamilies()

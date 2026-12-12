@@ -131,8 +131,8 @@ ScrollView {
                         MinimalSlider {
                             tokens: page.tokens
                             Layout.fillWidth: true
-                            from: 0.005
-                            to: 0.500
+                            from: settingsModel.keySpecs.nearThreshold.min
+                            to: settingsModel.keySpecs.nearThreshold.max
                             stepSize: 0.005
                             value: settingsModel.nearThreshold
                             enabled: settingsModel.depthEnabled && settingsModel.mode === "depth" && !processorBridge.running
@@ -163,8 +163,8 @@ ScrollView {
                         MinimalSlider {
                             tokens: page.tokens
                             Layout.fillWidth: true
-                            from: 0.000
-                            to: 0.450
+                            from: settingsModel.keySpecs.farThreshold.min
+                            to: settingsModel.keySpecs.farThreshold.max
                             stepSize: 0.005
                             value: settingsModel.farThreshold
                             enabled: settingsModel.depthEnabled && settingsModel.mode === "depth" && !processorBridge.running
@@ -195,8 +195,8 @@ ScrollView {
                         MinimalSlider {
                             tokens: page.tokens
                             Layout.fillWidth: true
-                            from: 0.0
-                            to: 3.0
+                            from: settingsModel.keySpecs.featherRadius.min
+                            to: settingsModel.keySpecs.featherRadius.max
                             stepSize: 0.1
                             value: settingsModel.featherRadius
                             enabled: settingsModel.depthEnabled && settingsModel.mode === "depth" && !processorBridge.running
