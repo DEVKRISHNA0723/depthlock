@@ -20,19 +20,28 @@ Rectangle {
     radius: tokens.radiusMd
     clip: true
 
-    readonly property bool layersMatchSelection:
+    readonly property bool liveSliceActive:
+        typeof liveSlicer !== "undefined" &&
+        liveSlicer.active &&
         settingsModel.depthEnabled &&
-        processorBridge.hasGeneratedLayers &&
-        settingsModel.selectedWallpaper !== "" &&
-        processorBridge.generatedSource === settingsModel.selectedWallpaper &&
-        processorBridge.generatedMode === settingsModel.mode &&
-        processorBridge.generatedWidth === settingsModel.outputWidth &&
-        processorBridge.generatedHeight === settingsModel.outputHeight &&
-        (settingsModel.mode !== "depth" || (
-            Math.abs(processorBridge.generatedNear - settingsModel.nearThreshold) < 0.0005 &&
-            Math.abs(processorBridge.generatedFar - settingsModel.farThreshold) < 0.0005 &&
-            Math.abs(processorBridge.generatedFeather - settingsModel.featherRadius) < 0.005
-        ))
+        settingsModel.mode === "depth" &&
+        settingsModel.selectedWallpaper !== ""
+
+    readonly property bool layersMatchSelection:
+        liveSliceActive || (
+            settingsModel.depthEnabled &&
+            processorBridge.hasGeneratedLayers &&
+            settingsModel.selectedWallpaper !== "" &&
+            processorBridge.generatedSource === settingsModel.selectedWallpaper &&
+            processorBridge.generatedMode === settingsModel.mode &&
+            processorBridge.generatedWidth === settingsModel.outputWidth &&
+            processorBridge.generatedHeight === settingsModel.outputHeight &&
+            (settingsModel.mode !== "depth" || (
+                Math.abs(processorBridge.generatedNear - settingsModel.nearThreshold) < 0.0005 &&
+                Math.abs(processorBridge.generatedFar - settingsModel.farThreshold) < 0.0005 &&
+                Math.abs(processorBridge.generatedFeather - settingsModel.featherRadius) < 0.005
+            ))
+        )
 
     readonly property real virtualWidth: settingsModel.outputWidth
     readonly property real virtualHeight: settingsModel.outputHeight
@@ -81,13 +90,15 @@ Rectangle {
             id: previewBg
             anchors.fill: parent
             z: 0
-            source: viewportFrame.layersMatchSelection
-                ? processorBridge.generatedBgUrl
-                : settingsModel.selectedWallpaperUrl
+            source: viewportFrame.liveSliceActive
+                ? liveSlicer.bgUrl
+                : (viewportFrame.layersMatchSelection
+                    ? processorBridge.generatedBgUrl
+                    : settingsModel.selectedWallpaperUrl)
             fillMode: Image.PreserveAspectCrop
             horizontalAlignment: Image.AlignHCenter
             verticalAlignment: Image.AlignVCenter
-            asynchronous: true
+            asynchronous: !viewportFrame.liveSliceActive
             cache: false
             smooth: true
             visible: status === Image.Ready
@@ -127,11 +138,13 @@ Rectangle {
             id: previewFg
             anchors.fill: parent
             z: 2
-            source: viewportFrame.layersMatchSelection ? processorBridge.generatedFgUrl : ""
+            source: viewportFrame.liveSliceActive
+                ? liveSlicer.fgUrl
+                : (viewportFrame.layersMatchSelection ? processorBridge.generatedFgUrl : "")
             fillMode: Image.PreserveAspectCrop
             horizontalAlignment: Image.AlignHCenter
             verticalAlignment: Image.AlignVCenter
-            asynchronous: true
+            asynchronous: !viewportFrame.liveSliceActive
             cache: false
             smooth: true
             enabled: false
@@ -144,12 +157,12 @@ Rectangle {
             anchors.fill: parent
             z: 2.2
             source: viewportFrame.showMask && viewportFrame.layersMatchSelection
-                ? processorBridge.generatedMaskUrl
+                ? (viewportFrame.liveSliceActive ? liveSlicer.maskUrl : processorBridge.generatedMaskUrl)
                 : ""
             fillMode: Image.PreserveAspectCrop
             horizontalAlignment: Image.AlignHCenter
             verticalAlignment: Image.AlignVCenter
-            asynchronous: true
+            asynchronous: !viewportFrame.liveSliceActive
             cache: false
             smooth: true
             enabled: false

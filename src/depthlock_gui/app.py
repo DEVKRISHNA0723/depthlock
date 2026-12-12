@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QApplication
 
 from depthlock_gui import __version__
 from depthlock_gui.gallery_model import GalleryModel
+from depthlock_gui.live_slicer import LiveSliceImageProvider, LiveSlicer
 from depthlock_gui.processor_bridge import ProcessorBridge
 from depthlock_gui.sddm_apply import SddmApplyCoordinator
 from depthlock_gui.state import StagedSettingsModel
@@ -27,6 +28,7 @@ def create_engine(
     processor_bridge: ProcessorBridge | None = None,
     sddm_apply: SddmApplyCoordinator | None = None,
     ui_prefs: UiPreferencesModel | None = None,
+    live_slicer: LiveSlicer | None = None,
 ) -> QQmlApplicationEngine:
     if gallery_model is None:
         gallery_model = GalleryModel(parent=app)
@@ -35,18 +37,40 @@ def create_engine(
         gallery_model.set_sources(settings_model.gallery_folders, settings_model.extra_files)
     if processor_bridge is None:
         processor_bridge = ProcessorBridge(parent=app)
-    if ui_prefs is not None:
-        processor_bridge.maxCacheEntries = ui_prefs.maxCacheEntries
-        sddm_apply.maxCacheEntries = ui_prefs.maxCacheEntries
-        ui_prefs.prefsChanged.connect(lambda: setattr(processor_bridge, "maxCacheEntries", ui_prefs.maxCacheEntries))
-        ui_prefs.prefsChanged.connect(lambda: setattr(sddm_apply, "maxCacheEntries", ui_prefs.maxCacheEntries))
-        ui_prefs.prefsChanged.connect(lambda: setattr(gallery_model, "sortBy", ui_prefs.gallerySort))
-        ui_prefs.prefsChanged.connect(lambda: setattr(gallery_model, "recursive", ui_prefs.galleryRecursive))
     if sddm_apply is None:
         sddm_apply = SddmApplyCoordinator(parent=app)
         sddm_apply.applyCompleted.connect(settings_model.completeApply)
     if ui_prefs is None:
         ui_prefs = UiPreferencesModel(parent=app)
+
+    provider = LiveSliceImageProvider()
+    if live_slicer is None:
+        live_slicer = LiveSlicer(provider=provider, cache_root=processor_bridge._cache_root, parent=app)
+    else:
+        live_slicer._provider = provider
+
+    def _sync_live() -> None:
+        live_slicer.sync(
+            settings_model.selectedWallpaper,
+            settings_model.mode,
+            settings_model.depthEnabled,
+            settings_model.outputWidth,
+            settings_model.outputHeight,
+            settings_model.nearThreshold,
+            settings_model.farThreshold,
+            settings_model.featherRadius,
+        )
+
+    settings_model.stagedChanged.connect(_sync_live)
+    processor_bridge.layersChanged.connect(_sync_live)
+    _sync_live()
+
+    processor_bridge.maxCacheEntries = ui_prefs.maxCacheEntries
+    sddm_apply.maxCacheEntries = ui_prefs.maxCacheEntries
+    ui_prefs.prefsChanged.connect(lambda: setattr(processor_bridge, "maxCacheEntries", ui_prefs.maxCacheEntries))
+    ui_prefs.prefsChanged.connect(lambda: setattr(sddm_apply, "maxCacheEntries", ui_prefs.maxCacheEntries))
+    ui_prefs.prefsChanged.connect(lambda: setattr(gallery_model, "sortBy", ui_prefs.gallerySort))
+    ui_prefs.prefsChanged.connect(lambda: setattr(gallery_model, "recursive", ui_prefs.galleryRecursive))
 
     gallery_model.foldersChanged.connect(
         lambda: settings_model.set_gallery_sources(
@@ -56,6 +80,7 @@ def create_engine(
     )
 
     engine = QQmlApplicationEngine()
+    engine.addImageProvider("depthlive", provider)
     ctx = engine.rootContext()
     ctx.setContextProperty("themeDetector", theme_detector)
     ctx.setContextProperty("settingsModel", settings_model)
@@ -63,6 +88,7 @@ def create_engine(
     ctx.setContextProperty("processorBridge", processor_bridge)
     ctx.setContextProperty("sddmApply", sddm_apply)
     ctx.setContextProperty("uiPrefs", ui_prefs)
+    ctx.setContextProperty("liveSlicer", live_slicer)
     ctx.setContextProperty("appVersion", __version__)
 
     qml_dir = Path(__file__).resolve().parent / "qml"

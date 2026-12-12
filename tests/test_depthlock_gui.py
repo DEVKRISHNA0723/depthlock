@@ -21,6 +21,7 @@ QQuickStyle.setStyle("Fusion")
 from depthlock_gui.app import create_engine
 from depthlock_gui.gallery_model import GalleryModel, scan_folders
 from depthlock_gui.key_specs import KEY_SPECS_SCHEMA, get_helper_sddm_specs, load_key_specs, validate_state_value
+from depthlock_gui.live_slicer import LiveSliceImageProvider, LiveSlicer
 from depthlock_gui.processor_bridge import ProcessorBridge
 from depthlock_gui.sddm_apply import SddmApplyCoordinator
 from depthlock_gui.state import DEFAULT_SETTINGS, StagedSettingsModel
@@ -1207,6 +1208,80 @@ class DepthlockPhase3SddmTests(unittest.TestCase):
             self.assertNotIn("TypeError", proc.stderr)
             self.assertNotIn("ReferenceError", proc.stderr)
             self.assertNotIn("Cannot assign", proc.stderr)
+
+
+class DepthlockPhase4LiveSlicingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_live_slicer_under_100ms_isnet_disabled_and_hash_invalidation(self) -> None:
+        from unittest.mock import patch
+        import numpy as np
+        from PyQt6.QtCore import QSize
+        from depthlock.depth import DepthResult
+        from depthlock.processor import generate_layers
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            cache_root = t / "sddm-cache"
+            wall = t / "scene.jpg"
+            Image.new("RGB", (640, 360), (40, 90, 140)).save(wall)
+            model_path = REPO_ROOT / "models" / "depth-anything-v2-small.onnx"
+            if not model_path.is_file():
+                model_path = t / "depth-anything-v2-small.onnx"
+                model_path.write_bytes(b"stub")
+
+            def fake_depth(bg, model_path, near_threshold, far_threshold, feather_radius):
+                yy, _ = np.indices((bg.height, bg.width), dtype=np.float32)
+                depth_norm = yy / max(1, bg.height - 1)
+                mask = Image.new("L", bg.size, 180)
+                fg = bg.convert("RGBA")
+                fg.putalpha(mask)
+                return DepthResult(
+                    depth_norm=depth_norm,
+                    mask=mask,
+                    foreground=fg,
+                    coverage=0.5,
+                    status="ok",
+                    raw_min=0.0,
+                    raw_max=1.0,
+                )
+
+            with patch("depthlock.processor.estimate_depth_foreground", side_effect=fake_depth):
+                generate_layers(wall, model_path, cache_root, width=1920, height=1080, make_preview=False)
+
+            provider = LiveSliceImageProvider()
+            slicer = LiveSlicer(provider=provider, cache_root=cache_root)
+            slicer.sync(str(wall), "depth", True, 1920, 1080, 0.4, 0.2, 0.4)
+            self.assertTrue(slicer.available)
+            self.assertTrue(slicer.active)
+            self.assertLess(slicer.lastSliceMs, 100.0)
+            old_rev = slicer.fgUrl
+
+            files_before = set(cache_root.rglob("*"))
+            slicer.reslice(0.7, 0.3, 1.0)
+            files_after = set(cache_root.rglob("*"))
+            self.assertEqual(files_before, files_after)
+            self.assertNotEqual(slicer.fgUrl, old_rev)
+            self.assertLess(slicer.lastSliceMs, 100.0)
+
+            fg_img, fg_size = provider.requestImage(f"fg/1", QSize())
+            mask_img, _ = provider.requestImage(f"mask/1", QSize())
+            self.assertEqual((fg_size.width(), fg_size.height()), (640, 360))
+            self.assertFalse(fg_img.isNull())
+            self.assertFalse(mask_img.isNull())
+
+            slicer.sync(str(wall), "isnet", True, 1920, 1080, 0.4, 0.2, 0.4)
+            self.assertFalse(slicer.available)
+            self.assertFalse(slicer.active)
+
+            slicer.sync(str(wall), "depth", True, 2560, 1440, 0.4, 0.2, 0.4)
+            self.assertFalse(slicer.available)
+
+            Image.new("RGB", (640, 360), (200, 50, 50)).save(wall)
+            slicer.sync(str(wall), "depth", True, 1920, 1080, 0.4, 0.2, 0.4)
+            self.assertFalse(slicer.available)
 
 
 if __name__ == "__main__":

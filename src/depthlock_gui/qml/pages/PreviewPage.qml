@@ -78,7 +78,7 @@ ColumnLayout {
                 tokens: page.tokens
                 text: "Show mask"
                 checked: processorBridge.showMask
-                enabled: settingsModel.depthEnabled && scene.layersMatchSelection && processorBridge.generatedMaskUrl !== ""
+                enabled: settingsModel.depthEnabled && scene.layersMatchSelection && (scene.liveSliceActive || processorBridge.generatedMaskUrl !== "")
                 onToggled: processorBridge.showMask = checked
             }
 

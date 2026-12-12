@@ -182,6 +182,21 @@ ScrollView {
                         }
                     }
 
+                    Label {
+                        text: {
+                            if (settingsModel.mode === "isnet")
+                                return "Live slider slicing is unavailable for Subject cutout (ISNet) because neural matting runs as a single full pass. Click Generate Layers to update."
+                            if (typeof liveSlicer !== "undefined" && liveSlicer.active)
+                                return "Live preview slicing active (" + liveSlicer.lastSliceMs.toFixed(1) + " ms) — full-resolution layers are built when you click Apply Changes."
+                            return "Generate layers once to cache the depth map for instant live slider previews."
+                        }
+                        color: tokens.textMuted
+                        font.family: tokens.sansFont
+                        font.pixelSize: tokens.fontXs
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
                     ControlRow {
                         tokens: page.tokens
                         label: "Subject reach"
@@ -393,7 +408,7 @@ ScrollView {
                         tokens: page.tokens
                         text: "Show mask"
                         checked: processorBridge.showMask
-                        enabled: settingsModel.depthEnabled && processorBridge.hasGeneratedLayers && processorBridge.generatedMaskUrl !== ""
+                        enabled: settingsModel.depthEnabled && ((typeof liveSlicer !== "undefined" && liveSlicer.active) || (processorBridge.hasGeneratedLayers && processorBridge.generatedMaskUrl !== ""))
                         onToggled: processorBridge.showMask = checked
                     }
 

@@ -84,6 +84,15 @@ def resolve_wallpaper_path(
     raise FileNotFoundError(f"Could not resolve active wallpaper from {base}")
 
 
+def compute_raw_depth_key(
+    wall_path: Path,
+    width: int,
+    height: int,
+    model_name: str,
+) -> str:
+    return compute_cache_key(wall_path, width, height, model_name, settings="raw_depth_v1")
+
+
 def compute_cache_key(
     wall_path: Path,
     width: int,

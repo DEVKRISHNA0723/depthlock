@@ -501,6 +501,44 @@ class DepthlockTests(unittest.TestCase):
             subprocess.run(["bash", str(restore_sh)], env=env, check=True, capture_output=True, text=True)
             self.assertEqual(hypr_conf.read_text(encoding="utf-8"), "# original hyprlock\n")
 
+    def test_raw_depth_preview_saved_and_content_hashed(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            cache_root = t / "cache"
+            wall = t / "wall.jpg"
+            Image.new("RGB", (800, 450), (20, 60, 120)).save(wall)
+            model_path = t / "depth-anything-v2-small.onnx"
+            model_path.write_bytes(b"stub")
+
+            def fake_depth(bg, model_path, near_threshold, far_threshold, feather_radius):
+                mask = Image.new("L", bg.size, 200)
+                fg = bg.convert("RGBA")
+                fg.putalpha(mask)
+                depth_norm = np.linspace(0.0, 1.0, bg.width * bg.height, dtype=np.float32).reshape(bg.height, bg.width)
+                return DepthResult(
+                    depth_norm=depth_norm,
+                    mask=mask,
+                    foreground=fg,
+                    coverage=0.5,
+                    status="ok",
+                    raw_min=0.0,
+                    raw_max=1.0,
+                )
+
+            with patch("depthlock.processor.estimate_depth_foreground", side_effect=fake_depth):
+                res = generate_layers(wall, model_path, cache_root, width=1920, height=1080, make_preview=False)
+
+            entry_dir = Path(res["cache_dir"])
+            self.assertTrue((entry_dir / "depth_preview.npy").is_file())
+            self.assertTrue((entry_dir / "bg_preview.jpg").is_file())
+            arr = np.load(entry_dir / "depth_preview.npy")
+            self.assertEqual(arr.dtype, np.float16)
+            self.assertEqual(arr.shape, (360, 640))
+            raw_dir = Path(res["raw_depth_dir"])
+            self.assertTrue((raw_dir / "depth_preview.npy").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

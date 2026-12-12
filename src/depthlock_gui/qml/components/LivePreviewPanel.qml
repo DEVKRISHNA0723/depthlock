@@ -89,7 +89,9 @@ Rectangle {
                 Label {
                     text: !settingsModel.depthEnabled
                         ? "Depth disabled (flat wallpaper)"
-                        : (scene.layersMatchSelection ? "Depth layers up to date" : "Preview uses unprocessed wallpaper")
+                        : (scene.liveSliceActive
+                            ? "Live depth preview (" + liveSlicer.lastSliceMs.toFixed(1) + " ms)"
+                            : (scene.layersMatchSelection ? "Depth layers up to date" : "Preview uses unprocessed wallpaper"))
                     color: scene.layersMatchSelection ? tokens.accentLabel : tokens.warningText
                     font.family: tokens.sansFont
                     font.pixelSize: tokens.fontXs
@@ -103,7 +105,7 @@ Rectangle {
             tokens: panel.tokens
             text: "Show mask overlay"
             checked: processorBridge.showMask
-            enabled: settingsModel.depthEnabled && scene.layersMatchSelection && processorBridge.generatedMaskUrl !== ""
+            enabled: settingsModel.depthEnabled && scene.layersMatchSelection && (scene.liveSliceActive || processorBridge.generatedMaskUrl !== "")
             onToggled: processorBridge.showMask = checked
         }
 
