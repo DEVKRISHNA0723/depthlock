@@ -20,10 +20,12 @@ QQuickStyle.setStyle("Fusion")
 
 from depthlock_gui.app import create_engine
 from depthlock_gui.gallery_model import GalleryModel, scan_folders
+from depthlock_gui.key_specs import KEY_SPECS_SCHEMA, get_helper_sddm_specs, load_key_specs, validate_state_value
 from depthlock_gui.processor_bridge import ProcessorBridge
 from depthlock_gui.sddm_apply import SddmApplyCoordinator
 from depthlock_gui.state import DEFAULT_SETTINGS, StagedSettingsModel
 from depthlock_gui.theme import APPEARANCE_NS, COLOR_SCHEME_KEY, ThemeDetector
+from depthlock_gui.ui_prefs import UiPreferencesModel
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SDDM_COMPONENTS_DIR = REPO_ROOT / "sddm" / "Components"
@@ -734,6 +736,192 @@ class DepthlockGuiStage5Tests(unittest.TestCase):
             self.assertTrue(res[0][0], res[0][1])
             self.assertTrue((shared / "current" / "bg.jpg").is_file())
             self.assertTrue((shared / "current" / "fg.png").is_file())
+
+
+class DepthlockPhase1FoundationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_key_specs_schema_parity_and_helper_enforcement(self) -> None:
+        import importlib.util
+        import json
+        import subprocess
+        from importlib.machinery import SourceFileLoader
+
+        helper_path = REPO_ROOT / "scripts" / "depthlock-sddm-config"
+        loader = SourceFileLoader("depthlock_sddm_config_mod", str(helper_path))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        helper_mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(helper_mod)
+
+        repo_schema = load_key_specs(REPO_ROOT / "configs" / "key_specs.json")
+        self.assertEqual(repo_schema["schema_version"], KEY_SPECS_SCHEMA["schema_version"])
+        self.assertEqual(repo_schema, helper_mod.load_key_specs(REPO_ROOT / "configs" / "key_specs.json"))
+
+        helper_allowed_from_state = set(get_helper_sddm_specs().keys())
+        self.assertEqual(
+            helper_allowed_from_state,
+            {
+                "Font",
+                "TimeFormat",
+                "DateFormat",
+                "ClockVisible",
+                "ClockXRatio",
+                "ClockYRatio",
+                "ClockColor",
+                "DateColor",
+                "AccentColor",
+            },
+        )
+        for forbidden in ("SharedCacheDir", "BackgroundOverride", "ForegroundOverride"):
+            self.assertIn(forbidden, repo_schema["forbidden_keys"])
+            self.assertNotIn(forbidden, helper_allowed_from_state)
+
+        self.assertNotEqual(validate_state_value("fontFamily", "Inter;rm -rf /"), "")
+        self.assertEqual(validate_state_value("fontFamily", "Google Sans Flex"), "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            theme_dir = t / "theme"
+            theme_dir.mkdir()
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_dir)
+
+            bad_font = subprocess.run(
+                [str(helper_path)],
+                input=json.dumps({"Font": "Inter;echo pwned"}),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(bad_font.returncode, 0)
+
+            bad_specs = t / "bad_specs.json"
+            bad_specs.write_text(json.dumps({"schema_version": 999, "keys": {}}), encoding="utf-8")
+            env["DEPTHLOCK_HELPER_TEST_KEY_SPECS"] = str(bad_specs)
+            r_bad_ver = subprocess.run(
+                [str(helper_path)],
+                input=json.dumps({"Font": "Inter"}),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(r_bad_ver.returncode, 0)
+
+            env["DEPTHLOCK_HELPER_TEST_KEY_SPECS"] = str(t / "missing.json")
+            r_missing = subprocess.run(
+                [str(helper_path)],
+                input=json.dumps({"Font": "Inter"}),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(r_missing.returncode, 0)
+
+    def test_helper_installer_installs_key_specs(self) -> None:
+        import subprocess
+
+        install_helper = REPO_ROOT / "scripts" / "install-sddm-helper.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_DST"] = str(t / "libexec" / "depthlock-sddm-config")
+            env["DEPTHLOCK_KEY_SPECS_DST"] = str(t / "libexec" / "depthlock-key-specs.json")
+            env["DEPTHLOCK_POLICY_DST"] = str(t / "polkit" / "org.depthlock.sddm.configure.policy")
+            subprocess.run(["bash", str(install_helper)], env=env, check=True, capture_output=True, text=True)
+            self.assertTrue(Path(env["DEPTHLOCK_HELPER_DST"]).is_file())
+            self.assertTrue(Path(env["DEPTHLOCK_KEY_SPECS_DST"]).is_file())
+            self.assertTrue(Path(env["DEPTHLOCK_POLICY_DST"]).is_file())
+
+    def test_startup_reconcile_from_theme_conf_and_user(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            state_file = t / "sddm-wallpaper.json"
+            theme_dir = t / "sddm-theme"
+            theme_dir.mkdir()
+            (theme_dir / "theme.conf").write_text(
+                "[General]\nFont=Google Sans\nClockVisible=true\nClockXRatio=0.500\n",
+                encoding="utf-8",
+            )
+            (theme_dir / "theme.conf.user").write_text(
+                "[General]\nFont=Inter\nClockVisible=false\nClockXRatio=0.650\nAccentColor=#112233\n",
+                encoding="utf-8",
+            )
+            m1 = StagedSettingsModel(state_file=state_file)
+            m1.fontFamily = "Roboto"
+            m1.nearThreshold = 0.09
+            m1.apply()
+
+            m2 = StagedSettingsModel(state_file=state_file, sddm_theme_dir=theme_dir)
+            self.assertFalse(m2.dirty)
+            self.assertEqual(m2.fontFamily, "Inter")
+            self.assertFalse(m2.clockVisible)
+            self.assertAlmostEqual(m2.clockXRatio, 0.65)
+            self.assertEqual(m2.accentColor, "#112233")
+            self.assertAlmostEqual(m2.nearThreshold, 0.09)
+
+    def test_ui_prefs_independent_of_sddm_dirty_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            state_file = t / "sddm-wallpaper.json"
+            ui_file = t / "ui.json"
+            settings = StagedSettingsModel(state_file=state_file)
+            prefs = UiPreferencesModel(prefs_file=ui_file)
+
+            prefs.themeMode = "light"
+            prefs.windowWidth = 1200
+            prefs.windowHeight = 760
+            prefs.lastPage = 2
+            prefs.gallerySort = "date"
+            prefs.galleryRecursive = True
+            prefs.previewPanelVisible = False
+            prefs.maxCacheEntries = 35
+
+            self.assertFalse(settings.dirty)
+            self.assertTrue(ui_file.is_file())
+
+            prefs2 = UiPreferencesModel(prefs_file=ui_file)
+            self.assertEqual(prefs2.themeMode, "light")
+            self.assertEqual(prefs2.windowWidth, 1200)
+            self.assertEqual(prefs2.windowHeight, 760)
+            self.assertEqual(prefs2.lastPage, 2)
+            self.assertEqual(prefs2.gallerySort, "date")
+            self.assertTrue(prefs2.galleryRecursive)
+            self.assertFalse(prefs2.previewPanelVisible)
+            self.assertEqual(prefs2.maxCacheEntries, 35)
+
+    def test_missing_helper_inline_banner_and_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            detector = ThemeDetector()
+            model = StagedSettingsModel(state_file=t / "state.json")
+            prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            coord = SddmApplyCoordinator(
+                sddm_cache_root=t / "sddm-cache",
+                shared_cache_root=t / "shared",
+                helper_bin=t / "nonexistent-helper",
+            )
+            self.assertFalse(coord.helperInstalled)
+            self.assertFalse(coord.helperMissingAlert)
+            model.fontFamily = "Inter"
+            self.assertTrue(model.needsAppearanceWrite())
+
+            coord.startApply("", False, "depth", 0.035, 0.012, 0.4, model.appearancePayload(), False, True)
+            self.assertTrue(coord.helperMissingAlert)
+            self.assertTrue(coord.copyHelperCommand())
+            self.assertEqual(QApplication.clipboard().text(), coord.helperInstallCommand)
+
+            engine = create_engine(self.app, detector, model, sddm_apply=coord, ui_prefs=prefs)
+            win = engine.rootObjects()[0]
+            self.app.processEvents()
+            win.close()
+            self.app.processEvents()
 
 
 if __name__ == "__main__":

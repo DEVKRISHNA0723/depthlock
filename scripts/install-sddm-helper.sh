@@ -12,7 +12,7 @@ KEY_SPECS_SRC="${REPO_ROOT}/configs/key_specs.json"
 POLICY_SRC="${REPO_ROOT}/configs/org.depthlock.sddm.configure.policy"
 
 HELPER_DST="${DEPTHLOCK_HELPER_DST:-/usr/local/libexec/depthlock-sddm-config}"
-KEY_SPECS_DST="${DEPTHLOCK_KEY_SPECS_DST:-/usr/local/libexec/depthlock-key-specs.json}"
+KEY_SPECS_DST="${DEPTHLOCK_KEY_SPECS_DST:-$(dirname "${HELPER_DST}")/depthlock-key-specs.json}"
 POLICY_DST="${DEPTHLOCK_POLICY_DST:-/usr/share/polkit-1/actions/org.depthlock.sddm.configure.policy}"
 
 install -d -m 0755 "$(dirname "${HELPER_DST}")"

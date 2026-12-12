@@ -13,6 +13,7 @@ from depthlock.cache import (
     GenerationLockedError,
     acquire_generation_lock,
     compute_cache_key,
+    prune_cache_entries,
     resolve_wallpaper_path,
     update_current_symlink,
 )
@@ -397,11 +398,108 @@ class DepthlockTests(unittest.TestCase):
             self.assertEqual(conf_file.read_text(encoding="utf-8"), original_content)
             self.assertEqual(len(list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))), 2)
 
-            # Missing/invalid backup reference must fail safely without modifying conf_file
             (tmp_path / "state" / "last-backup-ref").write_text("/nonexistent/backup.conf\n", encoding="utf-8")
             r_bad = subprocess.run(["bash", str(restore_sh)], env=env, capture_output=True, text=True, check=False)
             self.assertNotEqual(r_bad.returncode, 0)
             self.assertEqual(conf_file.read_text(encoding="utf-8"), original_content)
+
+    def test_lru_cache_pruning_protects_current_and_refreshes_hit(self) -> None:
+        import os
+        import time
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cache_root = tmp_path / "cache"
+            model_path = tmp_path / "depth-anything-v2-small.onnx"
+            model_path.write_bytes(b"stub")
+            walls = []
+            for idx in range(4):
+                w = tmp_path / f"w_{idx}.jpg"
+                Image.new("RGB", (120, 80), (idx * 60, 40, 80)).save(w)
+                walls.append(w)
+
+            def fake_depth(bg, model_path, near_threshold, far_threshold, feather_radius):
+                mask = Image.new("L", bg.size, 128)
+                fg = bg.convert("RGBA")
+                fg.putalpha(mask)
+                return DepthResult(
+                    depth_norm=np.zeros((bg.height, bg.width), dtype=np.float32),
+                    mask=mask,
+                    foreground=fg,
+                    coverage=0.5,
+                    status="ok",
+                    raw_min=0.0,
+                    raw_max=1.0,
+                )
+
+            with patch("depthlock.processor.estimate_depth_foreground", side_effect=fake_depth):
+                keys = []
+                for idx, w in enumerate(walls):
+                    res = generate_layers(
+                        w,
+                        model_path,
+                        cache_root,
+                        width=120,
+                        height=80,
+                        make_preview=False,
+                        max_cache_entries=10,
+                    )
+                    entry_dir = Path(res["cache_dir"])
+                    os.utime(entry_dir, (1000 + idx * 10, 1000 + idx * 10))
+                    keys.append(entry_dir)
+
+                hit_res = generate_layers(
+                    walls[0],
+                    model_path,
+                    cache_root,
+                    width=120,
+                    height=80,
+                    make_preview=False,
+                    max_cache_entries=2,
+                )
+                self.assertTrue(hit_res["cache_hit"])
+
+            remaining = [p for p in cache_root.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")]
+            self.assertEqual(len(remaining), 2)
+            self.assertIn(keys[0], remaining)
+            self.assertIn(keys[3], remaining)
+
+            removed = prune_cache_entries(cache_root, max_entries=1)
+            self.assertEqual(len(removed), 1)
+            self.assertEqual((cache_root / "current").resolve(), keys[0].resolve())
+
+    def test_hyprlock_install_and_restore_scripts_in_temp_home(self) -> None:
+        import os
+        import subprocess
+
+        repo_root = Path(__file__).resolve().parents[1]
+        install_sh = repo_root / "scripts" / "install-hyprlock.sh"
+        restore_sh = repo_root / "scripts" / "restore-hyprlock.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg_home = tmp_path / "config"
+            hypr_conf = cfg_home / "hypr" / "hyprlock.conf"
+            hypr_conf.parent.mkdir(parents=True)
+            hypr_conf.write_text("# original hyprlock\n", encoding="utf-8")
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": str(tmp_path / "home"),
+                    "XDG_CONFIG_HOME": str(cfg_home),
+                    "DEPTHLOCK_TEST_MODE": "1",
+                }
+            )
+            subprocess.run(["bash", str(install_sh), "--enable-service"], env=env, check=True, capture_output=True, text=True)
+            self.assertIn("depthlock", hypr_conf.read_text(encoding="utf-8"))
+            svc_file = cfg_home / "systemd" / "user" / "depthlock-watch.service"
+            self.assertTrue(svc_file.is_file())
+            self.assertNotIn("%h/dev/depthlock", svc_file.read_text(encoding="utf-8"))
+
+            subprocess.run(["bash", str(restore_sh)], env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(hypr_conf.read_text(encoding="utf-8"), "# original hyprlock\n")
 
 
 if __name__ == "__main__":
