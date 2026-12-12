@@ -1,105 +1,128 @@
-# depthlock
+# DepthLock
 
-iOS-style depth effect lock screen layer generator for **Hyprland + Hyprlock**.
+iOS-style depth-layered lock screen and login screen toolkit for **SDDM (Qt 6)** and **Hyprlock**, paired with a PyQt6 Qt Quick **Control Center**.
 
-`depthlock` separates a wallpaper into a clean `1920x1080` background (`bg.jpg`) and a transparent RGBA foreground subject (`fg.png`) using CPU-only ONNX inference. Hyprlock (`>= 0.9.8`) renders the dynamic `$TIME` clock between the background and foreground layers using `zindex`, so the clock updates in real time without re-running AI inference.
+DepthLock splits wallpapers into a cropped background layer (`bg.jpg`) and a matte foreground cutout (`fg.png`) using `depth-anything-v2-small.onnx` (or optional `isnet-general-use.onnx`), allowing the clock widget to sit naturally **between** the wallpaper background and the foreground subject.
 
-## Processing Modes
+![DepthLock Wallpaper Page (Dark)](docs/screenshots/wallpaper_dark.png)
 
-1. **`depth` (default — Depth Anything V2 Small ONNX, ~94.5 MiB)**:
-   Monocular relative depth estimation (`depth-anything-v2-small.onnx`). Best for **landscape, architecture, anime scenery, and multi-plane wallpapers** (e.g., foreground tree branches, houses, hills).
-   Default (`v3_full_treeline` profile): `--near-threshold 0.035 --far-threshold 0.012 --feather 0.4`.
-2. **`isnet` (optional — ISNet General Use ONNX, ~170.4 MiB)**:
-   Salient-object segmentation (`isnet-general-use.onnx`). Best for **portraits, characters, animals, or isolated objects**.
+## Features
 
-## Hardware & Software Requirements
+- **Control Center GUI (`depthlock-control-center`)**:
+  - **System, Dark, and Light** themes meeting WCAG AA text contrast targets.
+  - **Wallpaper Gallery**: folder/recursive scanning, search filter, sort by name/date, selected-state indicator.
+  - **Clock Customisation**: searchable system font picker, preset & custom time/date formatters with live examples, position (`X`/`Y`), scale, opacity, font weight, date visibility, and RGBA hex/swatch color pickers.
+  - **Login Screen (SDDM Qt6)**: style presets (`Minimal`, `Bold`, `Soft`), dock opacity, corner radius, bottom margin, accent color, widget visibility toggles, and output resolution presets (`Auto`, `1080p`, `1440p`, `4K`, `16:10`, `21:9`, `Custom`) with consistent aspect crop-to-fill.
+  - **Effect & Live Slicing**: one-click presets (`Subtle`, `Balanced`, `Strong`), `Advanced` thresholds/extraction controls, foreground alpha mask overlay preview, and sub-100 ms in-memory live slicing in depth mode without re-running ONNX on slider drags.
+  - **Lock Screen (Hyprlock)**: generates standalone `~/.config/hypr/depthlock.conf` (no Caelestia dependency) with optional preset `Sync with SDDM`, plus hot-reloading `depthlock-watch` backend selection.
+  - **Setup Health Page**: verifies ONNX model SHA-256 hashes, Polkit helper + `key_specs.json`, SDDM theme completeness, Python/Qt6/Hyprlock dependencies, Hyprlock include status, and systemd watcher status.
+- **Security & Validation**:
+  - Declarative shared schema (`configs/key_specs.json`) shared by GUI state, QML live validation, and the Polkit root helper (`scripts/depthlock-sddm-config`).
+  - Root helper enforces whitelist keys, safe font regex, symlink checks, and refuses user-supplied cache or background overrides (`SharedCacheDir`, `BackgroundOverride`, `ForegroundOverride`).
 
-- **OS**: Linux (tested on EndeavourOS / Arch Linux with Hyprland)
-- **Lock Screen**: `hyprlock >= 0.9.8` (supports `zindex` on `label` and `image` widgets)
-- **CPU / RAM**: x86_64 CPU with AVX2 (tested on AMD Ryzen 5 7520U), ~600 MB peak RAM during `depth` inference (~15 MB idle for `depthlock-watch`; model is unloaded immediately after processing)
-- **Dependencies**:
-  - Python >= 3.11
-  - `python-onnxruntime-cpu`
-  - `python-numpy`
-  - `python-pillow`
+<details>
+<summary>More Screenshots (Clock, Login Screen, Lock Screen, Setup, Light Mode)</summary>
 
-## Installation (Arch / EndeavourOS)
+| Dark | Light |
+|---|---|
+| ![Clock Dark](docs/screenshots/clock_dark.png) | ![Wallpaper Light](docs/screenshots/wallpaper_light.png) |
+| ![Login Screen Dark](docs/screenshots/login_screen_dark.png) | ![Clock Light](docs/screenshots/clock_light.png) |
+| ![Lock Screen Dark](docs/screenshots/lock_screen_dark.png) | ![Setup Dark](docs/screenshots/setup_dark.png) |
 
-1. Install system dependencies:
+</details>
+
+## Dependencies
+
+- **Python**: `>= 3.11`
+- **Python packages**: `numpy>=1.26`, `onnxruntime>=1.18`, `pillow>=10.0`, and for the GUI optional extra `[gui]`: `PyQt6>=6.6` (with QtQuick / QtQuick.Controls / QtQuick.Layouts)
+- **System tools (optional depending on target)**: `hyprlock`, `sddm` (>= 0.21 Qt6 greeter recommended), `pkexec` (Polkit), `swww` or `hyprpaper` (for wallpaper watcher auto-sync), `curl` or `wget` + `sha256sum`
+
+## Installation
+
+### 1. Clone and install Python package
 
 ```bash
-sudo pacman -S --needed python-onnxruntime-cpu python-numpy python-pillow
+git clone <your-repo-url> depthlock
+cd depthlock
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+pip install --no-build-isolation ".[gui]"
 ```
 
-2. Download and verify the ONNX models (`depth`, `isnet`, or `all`):
+If you install inside a pure isolated venv without system PyQt6 packages, omit `--system-site-packages` (requires Qt6 runtime libraries on the system).
+
+### 2. Download ONNX models
+
+`depth-anything-v2-small.onnx` is required for depth mode (~99 MB). `isnet-general-use.onnx` is optional for foreground cutout mode.
 
 ```bash
 ./scripts/download-model.sh depth
+# Optional:
+./scripts/download-model.sh isnet
 ```
+
+### 3. Install SDDM Theme and Polkit Helper (root)
+
+```bash
+sudo ./scripts/install-sddm.sh
+sudo ./scripts/install-sddm-helper.sh
+```
+
+- `install-sddm.sh` copies `sddm/` (including `Components/LoginDockView.qml`) into `/usr/share/sddm/themes/depthlock`, preserves existing `theme.conf.user` customisations, sets up `/var/cache/depthlock`, and backs up `/etc/sddm.conf.d/theme.conf` for rollback.
+- `install-sddm-helper.sh` installs `scripts/depthlock-sddm-config`, `configs/key_specs.json` (to `/usr/local/libexec/depthlock-key-specs.json`), the Polkit policy, and `/var/cache/depthlock/entries`.
+
+### 4. Configure Hyprlock and Wallpaper Watcher (user)
+
+Safe non-destructive include install (recommended):
+
+```bash
+./scripts/install-hyprlock.sh --include-only --enable-service
+```
+
+This creates `~/.config/hypr/depthlock.conf` and inserts `source = ~/.config/hypr/depthlock.conf` into `~/.config/hypr/hyprlock.conf` (after backing up the existing config). Omit `--include-only` only if you want DepthLock's standalone config to replace `~/.config/hypr/hyprlock.conf` (also backed up).
 
 ## Usage
 
-### Manual Layer Generation
+- **Launch Control Center**:
+  ```bash
+  depthlock-control-center
+  ```
+- **Generate layers via CLI**:
+  ```bash
+  depthlock-gen /path/to/wallpaper.jpg --no-preview
+  depthlock-gen --max-cache-entries 20 /path/to/wallpaper.jpg
+  ```
+- **Wallpaper watcher daemon**:
+  Reads `~/.config/depthlock/watch.json` and hot-reloads on `SIGHUP` or file updates. Backends checked cleanly via CLI/JSON config: `file` (`--wallpaper-file`), `swww`, `hyprpaper`, `caelestia`, or `auto`.
 
-Generate depth layers for the active Caelestia wallpaper (`v3_full_treeline` defaults):
+## Troubleshooting
 
-```bash
-PYTHONPATH=src python3 -m depthlock.cli --no-preview
-```
+- **"SDDM helper missing" banner or Apply fails with Polkit error**:
+  Run `sudo ./scripts/install-sddm-helper.sh` so `/usr/local/libexec/depthlock-sddm-config`, `/usr/local/libexec/depthlock-key-specs.json`, and the Polkit `.policy` file are all present.
+- **"Sync with SDDM" is unavailable on Lock Screen page**:
+  Custom Qt time/date format strings cannot be mapped unambiguously to `strftime`. Choose one of the preset time and date formats on the Clock page to enable Sync.
+- **Model checksum failure on Setup page**:
+  Re-run `./scripts/download-model.sh depth` (or click **Re-download** in Control Center -> **Setup**).
+- **SDDM test preview locally (no root changes)**:
+  ```bash
+  sddm-greeter-qt6 --test-mode --theme /usr/share/sddm/themes/depthlock
+  ```
 
-Adjust near/far depth thresholds and feathering for a specific wallpaper:
+## Uninstall / Rollback
 
-```bash
-PYTHONPATH=src python3 -m depthlock.cli /path/to/wallpaper.jpg \
-  --mode depth --near-threshold 0.035 --far-threshold 0.012 --feather 0.4 \
-  --force --diagnostics-dir previews/debug_depth/wall_name
-```
+- **Restore previous SDDM configuration and remove DepthLock theme**:
+  ```bash
+  sudo ./scripts/restore-sddm.sh --purge
+  sudo rm -f /usr/local/libexec/depthlock-sddm-config \
+             /usr/local/libexec/depthlock-key-specs.json \
+             /usr/share/polkit-1/actions/org.depthlock.sddm.configure.policy
+  ```
+- **Restore previous Hyprlock configuration**:
+  ```bash
+  ./scripts/restore-hyprlock.sh
+  systemctl --user disable --now depthlock-watch.service
+  ```
 
-Use optional ISNet salient-object mode:
+## License & Third-Party Notices
 
-```bash
-PYTHONPATH=src python3 -m depthlock.cli /path/to/portrait.jpg --mode isnet --force
-```
-
-### Hyprlock Integration & Wallpaper-Change Automation
-
-1. Preview what the installer will change (no files modified):
-
-```bash
-./scripts/install-hyprlock.sh --dry-run --enable-service
-```
-
-2. Back up your existing `~/.config/hypr/hyprlock.conf`, install the depth-layered config, and enable the `depthlock-watch` systemd user service:
-
-```bash
-./scripts/install-hyprlock.sh --enable-service
-```
-
-3. Restore your previous Hyprlock config at any time:
-
-```bash
-./scripts/restore-hyprlock.sh
-```
-
-`depthlock-watch` uses Linux `inotify` on `~/.local/state/caelestia/wallpaper/` (0% CPU and ~15 MB RAM when idle) and spawns `depthlock.cli` in a short-lived subprocess only when the wallpaper changes and is not already in the SHA-256 cache.
-
-### Environment Variables
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `DEPTHLOCK_MODEL` | `./models/<mode-model>.onnx` or `$XDG_DATA_HOME/depthlock/<mode-model>.onnx` | Override ONNX model path |
-| `DEPTHLOCK_CACHE_DIR` | `$XDG_CACHE_HOME/depthlock` (`~/.cache/depthlock`) | Output cache directory |
-| `DEPTHLOCK_WALLPAPER_STATE` | `$XDG_STATE_HOME/caelestia/wallpaper` | Directory containing `path.txt` / `current` |
-
-## Testing
-
-```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
-```
-
-## Model Attribution & Licensing
-
-- **Project Code**: MIT License ([LICENSE](LICENSE))
-- **Depth Anything V2 Small**: [depth-anything/Depth-Anything-V2-Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) (Apache-2.0), ONNX export from [onnx-community/depth-anything-v2-small](https://huggingface.co/onnx-community/depth-anything-v2-small).
-- **ISNet General Use**: [xuebinqin/DIS](https://github.com/xuebinqin/DIS) (Apache-2.0), ONNX export from [danielgatis/rembg](https://github.com/danielgatis/rembg/releases/tag/v0.0.0).
-# depthlock
+DepthLock is licensed under the MIT License ([LICENSE](LICENSE)). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for ONNX model and runtime dependency licenses.

@@ -13,6 +13,7 @@ Rectangle {
         { label: "Effect", iconName: "depth" },
         { label: "Lock Screen", iconName: "lockscreen" },
         { label: "Preview", iconName: "preview" },
+        { label: "Setup", iconName: "setup" },
         { label: "Settings", iconName: "settings" }
     ]
     signal navigate(int index)
@@ -71,7 +72,7 @@ Rectangle {
                 }
 
                 Label {
-                    text: "v" + (typeof appVersion !== "undefined" ? appVersion : "0.1.0")
+                    text: "v" + (typeof appVersion !== "undefined" ? appVersion : "0.2.0")
                     color: tokens.textMuted
                     font.family: tokens.monoFont
                     font.pixelSize: tokens.fontXs

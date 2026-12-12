@@ -1,0 +1,39 @@
+name: Feature Request
+description: Suggest an improvement or new customisation option for DepthLock
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target area
+      options:
+        - Control Center UI
+        - SDDM Login Screen
+        - Hyprlock Lock Screen
+        - Depth / Segmentation Pipeline
+        - Watcher Daemon
+        - Packaging / Docs
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like to add or improve?
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Why is it useful?
+      placeholder: Describe the user workflow or problem it solves.
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope_check
+    attributes:
+      label: Compatibility notes
+      options:
+        - label: Applies to SDDM (Qt6)
+        - label: Applies to Hyprlock
+        - label: Should expose a Control Center setting

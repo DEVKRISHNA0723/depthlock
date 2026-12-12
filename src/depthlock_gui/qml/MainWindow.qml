@@ -31,7 +31,7 @@ ApplicationWindow {
         if (typeof uiPrefs !== "undefined") {
             width = Math.max(appTokens.windowMinWidth, uiPrefs.windowWidth)
             height = Math.max(appTokens.windowMinHeight, uiPrefs.windowHeight)
-            currentPage = Math.max(0, Math.min(6, uiPrefs.lastPage))
+            currentPage = Math.max(0, Math.min(7, uiPrefs.lastPage))
         }
         _ready = true
     }
@@ -69,6 +69,13 @@ ApplicationWindow {
     Connections {
         target: hyprlockModel
         function onApplied(ok, message) {
+            toastBanner.show(message, ok ? "success" : "error")
+        }
+    }
+
+    Connections {
+        target: setupChecker
+        function onActionCompleted(ok, message) {
             toastBanner.show(message, ok ? "success" : "error")
         }
     }
@@ -116,6 +123,10 @@ ApplicationWindow {
                     EffectPage { tokens: appTokens }
                     LockScreenPage { tokens: appTokens }
                     PreviewPage { tokens: appTokens }
+                    SetupPage {
+                        tokens: appTokens
+                        onCopiedCommand: toastBanner.show("Copied command to clipboard", "info")
+                    }
                     SettingsPage {
                         tokens: appTokens
                         onCacheCleared: toastBanner.show("Cleared SDDM preview cache", "info")

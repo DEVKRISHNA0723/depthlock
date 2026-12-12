@@ -16,6 +16,7 @@ from depthlock_gui.hyprlock_config import HyprlockSettingsModel
 from depthlock_gui.live_slicer import LiveSliceImageProvider, LiveSlicer
 from depthlock_gui.processor_bridge import ProcessorBridge
 from depthlock_gui.sddm_apply import SddmApplyCoordinator
+from depthlock_gui.setup_checker import SetupChecker
 from depthlock_gui.state import StagedSettingsModel
 from depthlock_gui.theme import ThemeDetector
 from depthlock_gui.ui_prefs import UiPreferencesModel
@@ -31,6 +32,7 @@ def create_engine(
     ui_prefs: UiPreferencesModel | None = None,
     live_slicer: LiveSlicer | None = None,
     hyprlock_model: HyprlockSettingsModel | None = None,
+    setup_checker: SetupChecker | None = None,
 ) -> QQmlApplicationEngine:
     if gallery_model is None:
         gallery_model = GalleryModel(parent=app)
@@ -46,6 +48,8 @@ def create_engine(
         ui_prefs = UiPreferencesModel(parent=app)
     if hyprlock_model is None:
         hyprlock_model = HyprlockSettingsModel(settings_model, parent=app)
+    if setup_checker is None:
+        setup_checker = SetupChecker(parent=app)
 
     provider = LiveSliceImageProvider()
     if live_slicer is None:
@@ -94,6 +98,7 @@ def create_engine(
     ctx.setContextProperty("uiPrefs", ui_prefs)
     ctx.setContextProperty("liveSlicer", live_slicer)
     ctx.setContextProperty("hyprlockModel", hyprlock_model)
+    ctx.setContextProperty("setupChecker", setup_checker)
     ctx.setContextProperty("appVersion", __version__)
 
     qml_dir = Path(__file__).resolve().parent / "qml"

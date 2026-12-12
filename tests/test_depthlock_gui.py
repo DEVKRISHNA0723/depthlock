@@ -176,11 +176,10 @@ class DepthlockGuiStage1Tests(unittest.TestCase):
             self.assertEqual(len(roots), 1)
             win = roots[0]
 
-            for idx in range(7):
+            for idx in range(8):
                 win.setProperty("currentPage", idx)
                 self.assertEqual(win.property("currentPage"), idx)
 
-            # Toggle theme while open
             detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(2))
             self.app.processEvents()
             detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(1))
@@ -1056,7 +1055,7 @@ class DepthlockPhase2UiTests(unittest.TestCase):
             self.app.processEvents()
             self.assertFalse(win.property("showSidePreview"))
 
-            for idx in range(7):
+            for idx in range(8):
                 win.setProperty("currentPage", idx)
                 self.app.processEvents()
 
@@ -1350,6 +1349,157 @@ class DepthlockPhase5HyprlockTests(unittest.TestCase):
             self.assertTrue((t / "root" / "usr" / "local" / "libexec" / "depthlock-sddm-config").is_file())
             self.assertTrue((t / "root" / "usr" / "local" / "libexec" / "depthlock-key-specs.json").is_file())
             self.assertTrue((t / "root" / "var" / "cache" / "depthlock" / "entries").is_dir())
+
+
+class DepthlockPhase6SetupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_setup_checker_flags_missing_corrupt_and_healthy_items(self) -> None:
+        import shutil
+        from depthlock_gui.setup_checker import SetupChecker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            model_dir = t / "models"
+            model_dir.mkdir()
+            helper_bin = t / "depthlock-sddm-config"
+            key_specs = t / "depthlock-key-specs.json"
+            policy = t / "org.depthlock.sddm.configure.policy"
+            theme_dir = t / "sddm" / "depthlock"
+            shared_dir = t / "var_cache"
+            hypr_main = t / "hypr" / "hyprlock.conf"
+            hypr_inc = t / "hypr" / "depthlock.conf"
+
+            bad_depth = model_dir / "depth-anything-v2-small.onnx"
+            bad_depth.write_bytes(b"corrupted")
+
+            orig_env = os.environ.get("DEPTHLOCK_TEST_MODE")
+            os.environ["DEPTHLOCK_TEST_MODE"] = "1"
+            try:
+                checker = SetupChecker(
+                    repo_root=REPO_ROOT,
+                    model_dir=model_dir,
+                    helper_bin=helper_bin,
+                    key_specs_file=key_specs,
+                    policy_file=policy,
+                    sddm_theme_dir=theme_dir,
+                    shared_cache_dir=shared_dir,
+                    hypr_main_file=hypr_main,
+                    hypr_include_file=hypr_inc,
+                )
+                by_id = {c["id"]: c for c in checker.checks}
+                self.assertEqual(by_id["model_download_depth"]["status"], "fail")
+                self.assertEqual(by_id["model_download_isnet"]["status"], "warn")
+                self.assertEqual(by_id["polkit_helper"]["status"], "fail")
+                self.assertEqual(by_id["sddm_theme"]["status"], "fail")
+                self.assertEqual(by_id["hyprlock_include"]["status"], "warn")
+
+                helper_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+                shutil.copy2(REPO_ROOT / "configs" / "key_specs.json", key_specs)
+                policy.write_text("<policyconfig/>", encoding="utf-8")
+                theme_dir.mkdir(parents=True)
+                (theme_dir / "Components").mkdir()
+                for rel in (
+                    "Main.qml",
+                    "theme.conf",
+                    "metadata.desktop",
+                    "Components/DepthClock.qml",
+                    "Components/LoginDock.qml",
+                ):
+                    (theme_dir / rel).write_text("ok", encoding="utf-8")
+                shared_dir.mkdir()
+                checker.refresh()
+                by_id = {c["id"]: c for c in checker.checks}
+                self.assertEqual(by_id["sddm_theme"]["status"], "fail")
+                self.assertIn("LoginDockView.qml", by_id["sddm_theme"]["detail"])
+                self.assertEqual(by_id["polkit_helper"]["status"], "ok")
+
+                (theme_dir / "Components" / "LoginDockView.qml").write_text("ok", encoding="utf-8")
+                hypr_main.parent.mkdir(parents=True, exist_ok=True)
+                hypr_main.write_text("source = ~/.config/hypr/depthlock.conf\n", encoding="utf-8")
+                hypr_inc.write_text("background {}\n", encoding="utf-8")
+                checker.refresh()
+                by_id = {c["id"]: c for c in checker.checks}
+                self.assertEqual(by_id["sddm_theme"]["status"], "ok")
+                self.assertEqual(by_id["hyprlock_include"]["status"], "ok")
+                self.assertTrue(checker.copyCommand("sudo ./scripts/install-sddm.sh"))
+
+                real_model = REPO_ROOT / "models" / "depth-anything-v2-small.onnx"
+                if real_model.is_file():
+                    bad_depth.unlink()
+                    checker2 = SetupChecker(
+                        repo_root=REPO_ROOT,
+                        model_dir=REPO_ROOT / "models",
+                        helper_bin=helper_bin,
+                        key_specs_file=key_specs,
+                        policy_file=policy,
+                        sddm_theme_dir=theme_dir,
+                        shared_cache_dir=shared_dir,
+                        hypr_main_file=hypr_main,
+                        hypr_include_file=hypr_inc,
+                    )
+                    by_id2 = {c["id"]: c for c in checker2.checks}
+                    self.assertEqual(by_id2["model_download_depth"]["status"], "ok")
+            finally:
+                if orig_env is None:
+                    os.environ.pop("DEPTHLOCK_TEST_MODE", None)
+                else:
+                    os.environ["DEPTHLOCK_TEST_MODE"] = orig_env
+
+    def test_setup_page_and_version_in_qml(self) -> None:
+        from depthlock_gui import __version__ as gui_version
+        from depthlock_gui.setup_checker import SetupChecker
+
+        self.assertEqual(gui_version, "0.2.0")
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            detector = ThemeDetector()
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            state = StagedSettingsModel(state_file=t / "state.json")
+            gallery = GalleryModel(default_dir=t)
+            hypr = HyprlockSettingsModel(
+                state,
+                hypr_json=t / "hyprlock.json",
+                watch_json=t / "watch.json",
+                include_file=t / "hypr" / "depthlock.conf",
+                main_file=t / "hypr" / "hyprlock.conf",
+            )
+            checker = SetupChecker(
+                repo_root=REPO_ROOT,
+                model_dir=t / "models",
+                helper_bin=t / "missing-helper",
+                key_specs_file=t / "missing-specs.json",
+                policy_file=t / "missing-policy",
+                sddm_theme_dir=t / "missing-theme",
+                shared_cache_dir=t / "missing-shared",
+                hypr_main_file=t / "hypr" / "hyprlock.conf",
+                hypr_include_file=t / "hypr" / "depthlock.conf",
+            )
+            warnings = []
+            engine = create_engine(
+                self.app,
+                detector,
+                state,
+                gallery_model=gallery,
+                ui_prefs=ui_prefs,
+                hyprlock_model=hypr,
+                setup_checker=checker,
+            )
+            engine.warnings.connect(lambda w: warnings.extend([x.toString() for x in w]))
+            win = engine.rootObjects()[0]
+            try:
+                self.assertEqual(engine.rootContext().contextProperty("appVersion"), "0.2.0")
+                win.setProperty("currentPage", 6)
+                self.app.processEvents()
+                win.setProperty("currentPage", 7)
+                self.app.processEvents()
+                self.assertEqual(warnings, [])
+            finally:
+                win.close()
+                del engine
+                self.app.processEvents()
 
 
 if __name__ == "__main__":

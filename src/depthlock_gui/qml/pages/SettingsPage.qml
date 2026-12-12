@@ -219,7 +219,7 @@ ScrollView {
                         font.pixelSize: tokens.fontXs
                     }
                     Label {
-                        text: "DepthLock v" + (typeof appVersion !== "undefined" ? appVersion : "0.1.0")
+                        text: "DepthLock v" + (typeof appVersion !== "undefined" ? appVersion : "0.2.0")
                         color: tokens.textPrimary
                         font.family: tokens.monoFont
                         font.pixelSize: tokens.fontXs
