@@ -55,6 +55,8 @@ class SddmApplyCoordinator(QObject):
         self._status = ""
         self._pending_appearance: dict[str, Any] | None = None
         self._pending_wallpaper = ""
+        self._pending_width = 1920
+        self._pending_height = 1080
         self._helper_missing_alert = False
         self._max_cache_entries = 20
 
@@ -125,6 +127,35 @@ class SddmApplyCoordinator(QObject):
         need_wallpaper_publish: bool,
         need_appearance_write: bool,
     ) -> None:
+        self.startApplyWithResolution(
+            wallpaper_path,
+            depth_enabled,
+            mode,
+            near_threshold,
+            far_threshold,
+            feather_radius,
+            appearance_payload,
+            need_wallpaper_publish,
+            need_appearance_write,
+            1920,
+            1080,
+        )
+
+    @pyqtSlot(str, bool, str, float, float, float, "QVariantMap", bool, bool, int, int)
+    def startApplyWithResolution(
+        self,
+        wallpaper_path: str,
+        depth_enabled: bool,
+        mode: str,
+        near_threshold: float,
+        far_threshold: float,
+        feather_radius: float,
+        appearance_payload: dict[str, Any],
+        need_wallpaper_publish: bool,
+        need_appearance_write: bool,
+        width: int,
+        height: int,
+    ) -> None:
         if self._applying:
             return
 
@@ -141,6 +172,8 @@ class SddmApplyCoordinator(QObject):
 
         self._cancel_requested = False
         self._pending_wallpaper = wallpaper_path
+        self._pending_width = max(640, min(7680, int(width)))
+        self._pending_height = max(480, min(4320, int(height)))
         self._pending_appearance = dict(appearance_payload) if need_appearance_write else None
         self._set_applying(True)
 
@@ -148,13 +181,26 @@ class SddmApplyCoordinator(QObject):
             if not depth_enabled:
                 try:
                     self._set_status("Publishing wallpaper (depth disabled)…")
-                    publish_fallback_wallpaper(Path(wallpaper_path), self._shared_cache_root)
+                    publish_fallback_wallpaper(
+                        Path(wallpaper_path),
+                        self._shared_cache_root,
+                        width=self._pending_width,
+                        height=self._pending_height,
+                    )
                 except Exception as exc:
                     self._finish(False, f"Failed to publish SDDM wallpaper: {exc}")
                     return
                 self._run_helper_or_finish()
             else:
-                self._run_generation(wallpaper_path, mode, near_threshold, far_threshold, feather_radius)
+                self._run_generation(
+                    wallpaper_path,
+                    mode,
+                    near_threshold,
+                    far_threshold,
+                    feather_radius,
+                    self._pending_width,
+                    self._pending_height,
+                )
         else:
             self._run_helper_or_finish()
 
@@ -165,6 +211,8 @@ class SddmApplyCoordinator(QObject):
         near_threshold: float,
         far_threshold: float,
         feather_radius: float,
+        width: int,
+        height: int,
     ) -> None:
         self._set_status("Generating SDDM depth layers…")
         proc = QProcess(self)
@@ -180,6 +228,10 @@ class SddmApplyCoordinator(QObject):
             str(Path(wallpaper_path).resolve()),
             "--mode",
             mode if mode in ("depth", "isnet") else "depth",
+            "--width",
+            str(width),
+            "--height",
+            str(height),
             "--near-threshold",
             f"{near_threshold:.3f}",
             "--far-threshold",
@@ -211,7 +263,12 @@ class SddmApplyCoordinator(QObject):
             err = stderr or stdout or f"depthlock.cli exited with code {exit_code}"
             if not is_shared_cache_ready(self._shared_cache_root) and self._pending_wallpaper:
                 try:
-                    publish_fallback_wallpaper(Path(self._pending_wallpaper), self._shared_cache_root)
+                    publish_fallback_wallpaper(
+                        Path(self._pending_wallpaper),
+                        self._shared_cache_root,
+                        width=self._pending_width,
+                        height=self._pending_height,
+                    )
                     self._finish(False, f"Generation failed; published transparent fallback ({err})")
                     return
                 except Exception:

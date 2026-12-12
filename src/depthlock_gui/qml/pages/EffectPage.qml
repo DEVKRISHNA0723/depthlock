@@ -14,6 +14,35 @@ ScrollView {
 
     property bool advancedExpanded: false
     property bool forceRegenerate: false
+    property bool forceCustomResolution: false
+
+    readonly property var resolutionPresets: [
+        { label: "1080p (1920x1080)", w: 1920, h: 1080 },
+        { label: "1440p (2560x1440)", w: 2560, h: 1440 },
+        { label: "4K (3840x2160)", w: 3840, h: 2160 },
+        { label: "16:10 (2560x1600)", w: 2560, h: 1600 },
+        { label: "21:9 (3440x1440)", w: 3440, h: 1440 }
+    ]
+
+    function findResolutionIndex(w, h) {
+        for (var i = 0; i < resolutionPresets.length; i++) {
+            if (resolutionPresets[i].w === w && resolutionPresets[i].h === h)
+                return i
+        }
+        return resolutionPresets.length
+    }
+
+    function resolutionLabels() {
+        var out = []
+        for (var i = 0; i < resolutionPresets.length; i++)
+            out.push(resolutionPresets[i].label)
+        out.push("Custom…")
+        return out
+    }
+
+    readonly property int resolutionPresetIdx: forceCustomResolution
+        ? resolutionPresets.length
+        : findResolutionIndex(settingsModel.outputWidth, settingsModel.outputHeight)
 
     readonly property var effectPresets: [
         { name: "Subtle", desc: "Only closest foreground elements overlap", near: 0.080, far: 0.030, feather: 0.60 },
@@ -244,6 +273,106 @@ ScrollView {
 
             SectionBlock {
                 tokens: page.tokens
+                title: "Output Resolution"
+                subtitle: "Match your display resolution so wallpaper cropping and foreground edges line up cleanly."
+                showRestoreDefaults: true
+                onRestoreDefaultsRequested: {
+                    page.forceCustomResolution = false
+                    settingsModel.resetSection(["outputWidth", "outputHeight"])
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Target size"
+                    helperText: "Current: " + settingsModel.outputWidth + "x" + settingsModel.outputHeight + " (detected " + settingsModel.detectedScreenWidth + "x" + settingsModel.detectedScreenHeight + ")"
+                    canReset: settingsModel.outputWidth !== settingsModel.keySpecs.outputWidth["default"] ||
+                              settingsModel.outputHeight !== settingsModel.keySpecs.outputHeight["default"]
+                    onResetRequested: {
+                        page.forceCustomResolution = false
+                        settingsModel.resetSection(["outputWidth", "outputHeight"])
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: page.tokens.spaceXs
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: page.tokens.spaceXs
+
+                            MinimalComboBox {
+                                tokens: page.tokens
+                                Layout.fillWidth: true
+                                model: page.resolutionLabels()
+                                currentIndex: page.resolutionPresetIdx
+                                enabled: !processorBridge.running
+                                onActivated: {
+                                    if (currentIndex < page.resolutionPresets.length) {
+                                        page.forceCustomResolution = false
+                                        var p = page.resolutionPresets[currentIndex]
+                                        settingsModel.outputWidth = p.w
+                                        settingsModel.outputHeight = p.h
+                                    } else {
+                                        page.forceCustomResolution = true
+                                    }
+                                }
+                            }
+
+                            MinimalButton {
+                                tokens: page.tokens
+                                text: "Auto-detect"
+                                variant: "secondary"
+                                size: "sm"
+                                enabled: !processorBridge.running
+                                onClicked: {
+                                    page.forceCustomResolution = false
+                                    settingsModel.applyAutoDetectedResolution()
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: page.resolutionPresetIdx === page.resolutionPresets.length
+                            spacing: page.tokens.spaceXs
+
+                            MinimalTextField {
+                                tokens: page.tokens
+                                mono: true
+                                Layout.fillWidth: true
+                                text: String(settingsModel.outputWidth)
+                                placeholderText: "Width (640–7680)"
+                                onEditingFinished: {
+                                    var v = parseInt(text, 10)
+                                    if (!isNaN(v))
+                                        settingsModel.outputWidth = v
+                                }
+                            }
+                            Label {
+                                text: "×"
+                                color: tokens.textMuted
+                                font.family: tokens.monoFont
+                                font.pixelSize: tokens.fontMd
+                            }
+                            MinimalTextField {
+                                tokens: page.tokens
+                                mono: true
+                                Layout.fillWidth: true
+                                text: String(settingsModel.outputHeight)
+                                placeholderText: "Height (480–4320)"
+                                onEditingFinished: {
+                                    var v = parseInt(text, 10)
+                                    if (!isNaN(v))
+                                        settingsModel.outputHeight = v
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SectionBlock {
+                tokens: page.tokens
                 elevated: true
                 title: "Preview Layer Generation"
                 subtitle: "Build preview layers for the selected wallpaper: " + settingsModel.selectedWallpaperName
@@ -324,13 +453,15 @@ ScrollView {
                         variant: "primary"
                         size: "md"
                         enabled: settingsModel.depthEnabled && !processorBridge.running && settingsModel.selectedWallpaper !== ""
-                        onClicked: processorBridge.generate(
+                        onClicked: processorBridge.generateWithResolution(
                             settingsModel.selectedWallpaper,
                             settingsModel.mode,
                             settingsModel.nearThreshold,
                             settingsModel.farThreshold,
                             settingsModel.featherRadius,
-                            page.forceRegenerate
+                            page.forceRegenerate,
+                            settingsModel.outputWidth,
+                            settingsModel.outputHeight
                         )
                     }
                 }

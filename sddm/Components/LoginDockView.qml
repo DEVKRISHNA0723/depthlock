@@ -8,10 +8,15 @@ Item {
     implicitHeight: dockColumn.implicitHeight
     height: implicitHeight
 
-    // Layout & styling
     property real containerWidth: parent ? parent.width : 1920
     property string fontFamily: "Sans"
     property color accentColor: "#B7CEF1"
+    property real dockOpacity: 0.85
+    property int dockRadius: 18
+    property bool showUserSelector: true
+    property bool showSessionSelector: true
+    property bool showPowerButtons: true
+    property bool showPasswordToggle: true
 
     // Data models (generic list/QAbstractItemModel with a `name` role)
     property var userModel: null
@@ -98,17 +103,15 @@ Item {
             }
         }
 
-        // Minimalist obsidian glass dock
         Rectangle {
             id: dockCard
             Layout.fillWidth: true
             implicitHeight: cardContent.implicitHeight + 28
-            radius: 18
-            color: "#D90D0E12"
+            radius: dockView.dockRadius
+            color: Qt.rgba(13 / 255, 14 / 255, 18 / 255, dockView.dockOpacity)
             border.color: "#24FFFFFF"
             border.width: 1
 
-            // Subtle 1px top inner highlight
             Rectangle {
                 anchors.top: parent.top
                 anchors.left: parent.left
@@ -126,13 +129,14 @@ Item {
                 anchors.margins: 14
                 spacing: 10
 
-                // Row 1: User selector & Session selector
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
+                    visible: dockView.showUserSelector || dockView.showSessionSelector
 
                     ComboBox {
                         id: userSelect
+                        visible: dockView.showUserSelector
                         Layout.fillWidth: true
                         Layout.preferredHeight: 34
                         model: dockView.userModel
@@ -227,6 +231,7 @@ Item {
 
                     ComboBox {
                         id: sessionSelect
+                        visible: dockView.showSessionSelector
                         Layout.fillWidth: true
                         Layout.preferredHeight: 34
                         model: dockView.sessionModel
@@ -340,7 +345,7 @@ Item {
                         font.family: dockView.fontFamily
                         font.pixelSize: 14
                         leftPadding: 13
-                        rightPadding: 44
+                        rightPadding: dockView.showPasswordToggle ? 44 : 13
 
                         background: Rectangle {
                             radius: 10
@@ -360,6 +365,7 @@ Item {
 
                         ToolButton {
                             id: togglePasswordBtn
+                            visible: dockView.showPasswordToggle
                             anchors.right: parent.right
                             anchors.rightMargin: 4
                             anchors.verticalCenter: parent.verticalCenter
@@ -429,10 +435,10 @@ Item {
                     }
                 }
 
-                // Row 3: Power controls
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 8
+                    visible: dockView.showPowerButtons && (dockView.canPowerOff || dockView.canReboot || dockView.canSuspend)
 
                     Button {
                         id: shutdownBtn

@@ -97,7 +97,14 @@ ScrollView {
                 title: "Visibility & Placement"
                 subtitle: "Move the clock with sliders or drag it directly on the live preview."
                 showRestoreDefaults: true
-                onRestoreDefaultsRequested: settingsModel.resetSection(["clockVisible", "clockXRatio", "clockYRatio"])
+                onRestoreDefaultsRequested: settingsModel.resetSection([
+                    "clockVisible",
+                    "dateVisible",
+                    "clockXRatio",
+                    "clockYRatio",
+                    "clockScale",
+                    "clockOpacity"
+                ])
 
                 ControlRow {
                     tokens: page.tokens
@@ -113,6 +120,78 @@ ScrollView {
                         onToggled: settingsModel.clockVisible = checked
                     }
                     Item { Layout.fillWidth: true }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Show date"
+                    helperText: "Toggle the date line displayed above the clock digits."
+                    canReset: settingsModel.dateVisible !== settingsModel.keySpecs.dateVisible["default"]
+                    onResetRequested: settingsModel.resetField("dateVisible")
+
+                    MinimalSwitch {
+                        tokens: page.tokens
+                        checked: settingsModel.dateVisible
+                        enabled: settingsModel.clockVisible
+                        onToggled: settingsModel.dateVisible = checked
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Clock scale"
+                    helperText: "Adjust clock size relative to screen height."
+                    canReset: Math.abs(settingsModel.clockScale - settingsModel.keySpecs.clockScale["default"]) > 0.01
+                    onResetRequested: settingsModel.resetField("clockScale")
+
+                    MinimalSlider {
+                        tokens: page.tokens
+                        Layout.fillWidth: true
+                        from: settingsModel.keySpecs.clockScale.min
+                        to: settingsModel.keySpecs.clockScale.max
+                        stepSize: 0.05
+                        value: settingsModel.clockScale
+                        enabled: settingsModel.clockVisible
+                        onMoved: settingsModel.clockScale = value
+                    }
+
+                    Label {
+                        text: Math.round(settingsModel.clockScale * 100) + "%"
+                        color: settingsModel.clockVisible ? tokens.textPrimary : tokens.textMuted
+                        font.family: tokens.monoFont
+                        font.pixelSize: tokens.fontXs
+                        Layout.preferredWidth: 42
+                        horizontalAlignment: Text.AlignRight
+                    }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Clock opacity"
+                    helperText: "Blend the clock subtly into the wallpaper."
+                    canReset: Math.abs(settingsModel.clockOpacity - settingsModel.keySpecs.clockOpacity["default"]) > 0.01
+                    onResetRequested: settingsModel.resetField("clockOpacity")
+
+                    MinimalSlider {
+                        tokens: page.tokens
+                        Layout.fillWidth: true
+                        from: settingsModel.keySpecs.clockOpacity.min
+                        to: settingsModel.keySpecs.clockOpacity.max
+                        stepSize: 0.05
+                        value: settingsModel.clockOpacity
+                        enabled: settingsModel.clockVisible
+                        onMoved: settingsModel.clockOpacity = value
+                    }
+
+                    Label {
+                        text: Math.round(settingsModel.clockOpacity * 100) + "%"
+                        color: settingsModel.clockVisible ? tokens.textPrimary : tokens.textMuted
+                        font.family: tokens.monoFont
+                        font.pixelSize: tokens.fontXs
+                        Layout.preferredWidth: 42
+                        horizontalAlignment: Text.AlignRight
+                    }
                 }
 
                 ControlRow {
@@ -191,7 +270,7 @@ ScrollView {
                 onRestoreDefaultsRequested: {
                     page.forceCustomTime = false
                     page.forceCustomDate = false
-                    settingsModel.resetSection(["fontFamily", "timeFormat", "dateFormat"])
+                    settingsModel.resetSection(["fontFamily", "clockFontWeight", "timeFormat", "dateFormat"])
                 }
 
                 ControlRow {
@@ -209,6 +288,25 @@ ScrollView {
                         currentFont: settingsModel.fontFamily
                         errorText: settingsModel.validationErrors.fontFamily || ""
                         onFontSelected: function(family) { settingsModel.fontFamily = family }
+                    }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Clock weight"
+                    helperText: "Stroke thickness of the large clock digits."
+                    canReset: settingsModel.clockFontWeight !== settingsModel.keySpecs.clockFontWeight["default"]
+                    onResetRequested: settingsModel.resetField("clockFontWeight")
+
+                    MinimalComboBox {
+                        tokens: page.tokens
+                        Layout.fillWidth: true
+                        model: ["Light", "Regular", "Medium", "Bold"]
+                        currentIndex: {
+                            var idx = ["light", "regular", "medium", "bold"].indexOf(settingsModel.clockFontWeight)
+                            return idx >= 0 ? idx : 1
+                        }
+                        onActivated: settingsModel.clockFontWeight = ["light", "regular", "medium", "bold"][currentIndex]
                     }
                 }
 

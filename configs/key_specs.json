@@ -103,6 +103,146 @@
       "restart_needed": true,
       "helper_allowed": true
     },
+    "ClockScale": {
+      "state_key": "clockScale",
+      "sddm_key": "ClockScale",
+      "type": "float",
+      "min": 0.5,
+      "max": 1.6,
+      "decimals": 2,
+      "default": 1.0,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockOpacity": {
+      "state_key": "clockOpacity",
+      "sddm_key": "ClockOpacity",
+      "type": "float",
+      "min": 0.2,
+      "max": 1.0,
+      "decimals": 2,
+      "default": 1.0,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockFontWeight": {
+      "state_key": "clockFontWeight",
+      "sddm_key": "ClockFontWeight",
+      "type": "enum",
+      "allowed": [
+        "light",
+        "regular",
+        "medium",
+        "bold"
+      ],
+      "default": "regular",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DateVisible": {
+      "state_key": "dateVisible",
+      "sddm_key": "DateVisible",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DockOpacity": {
+      "state_key": "dockOpacity",
+      "sddm_key": "DockOpacity",
+      "type": "float",
+      "min": 0.3,
+      "max": 1.0,
+      "decimals": 2,
+      "default": 0.85,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DockRadius": {
+      "state_key": "dockRadius",
+      "sddm_key": "DockRadius",
+      "type": "int",
+      "min": 0,
+      "max": 28,
+      "default": 18,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DockBottomMargin": {
+      "state_key": "dockBottomMargin",
+      "sddm_key": "DockBottomMargin",
+      "type": "int",
+      "min": 12,
+      "max": 120,
+      "default": 40,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowUserSelector": {
+      "state_key": "showUserSelector",
+      "sddm_key": "ShowUserSelector",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowSessionSelector": {
+      "state_key": "showSessionSelector",
+      "sddm_key": "ShowSessionSelector",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowPowerButtons": {
+      "state_key": "showPowerButtons",
+      "sddm_key": "ShowPowerButtons",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowPasswordToggle": {
+      "state_key": "showPasswordToggle",
+      "sddm_key": "ShowPasswordToggle",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "outputWidth": {
+      "state_key": "outputWidth",
+      "sddm_key": null,
+      "type": "int",
+      "min": 640,
+      "max": 7680,
+      "default": 1920,
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
+    "outputHeight": {
+      "state_key": "outputHeight",
+      "sddm_key": null,
+      "type": "int",
+      "min": 480,
+      "max": 4320,
+      "default": 1080,
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
     "depthEnabled": {
       "state_key": "depthEnabled",
       "sddm_key": null,

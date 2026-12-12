@@ -8,6 +8,12 @@ Item {
 
     property string fontFamily: "Sans"
     property color accentColor: "#B7CEF1"
+    property real dockOpacity: 0.85
+    property int dockRadius: 18
+    property bool showUserSelector: true
+    property bool showSessionSelector: true
+    property bool showPowerButtons: true
+    property bool showPasswordToggle: true
     property real containerWidth: typeof root !== "undefined" && root && root.width ? root.width : 1920
     property bool loginFailed: false
     readonly property var sddmUserModel: typeof userModel !== "undefined" ? userModel : null
@@ -42,6 +48,12 @@ Item {
         containerWidth: dockRoot.containerWidth
         fontFamily: dockRoot.fontFamily
         accentColor: dockRoot.accentColor
+        dockOpacity: dockRoot.dockOpacity
+        dockRadius: dockRoot.dockRadius
+        showUserSelector: dockRoot.showUserSelector
+        showSessionSelector: dockRoot.showSessionSelector
+        showPowerButtons: dockRoot.showPowerButtons
+        showPasswordToggle: dockRoot.showPasswordToggle
 
         userModel: dockRoot.sddmUserModel
         initialUserIndex: dockRoot.sddmUserModel && typeof dockRoot.sddmUserModel.lastIndex === "number" && dockRoot.sddmUserModel.lastIndex >= 0

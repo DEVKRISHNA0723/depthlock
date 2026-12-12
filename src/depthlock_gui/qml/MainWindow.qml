@@ -378,7 +378,7 @@ ApplicationWindow {
         }
 
         onAccepted: {
-            sddmApply.startApply(
+            sddmApply.startApplyWithResolution(
                 settingsModel.selectedWallpaper,
                 settingsModel.depthEnabled,
                 settingsModel.mode,
@@ -387,7 +387,9 @@ ApplicationWindow {
                 settingsModel.featherRadius,
                 settingsModel.appearancePayload(),
                 settingsModel.needsWallpaperPublish(),
-                settingsModel.needsAppearanceWrite()
+                settingsModel.needsAppearanceWrite(),
+                settingsModel.outputWidth,
+                settingsModel.outputHeight
             )
         }
     }

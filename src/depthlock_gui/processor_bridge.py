@@ -64,6 +64,8 @@ class ProcessorBridge(QObject):
         self._generated_near = 0.0
         self._generated_far = 0.0
         self._generated_feather = 0.0
+        self._generated_width = 1920
+        self._generated_height = 1080
         self._show_mask = False
         self._max_cache_entries = 20
         self._active_wallpaper = ""
@@ -71,6 +73,8 @@ class ProcessorBridge(QObject):
         self._active_near = 0.035
         self._active_far = 0.012
         self._active_feather = 0.4
+        self._active_width = 1920
+        self._active_height = 1080
 
         self._load_existing_cache_info()
 
@@ -117,6 +121,14 @@ class ProcessorBridge(QObject):
     @pyqtProperty(float, notify=layersChanged)
     def generatedFeather(self) -> float:
         return self._generated_feather
+
+    @pyqtProperty(int, notify=layersChanged)
+    def generatedWidth(self) -> int:
+        return self._generated_width
+
+    @pyqtProperty(int, notify=layersChanged)
+    def generatedHeight(self) -> int:
+        return self._generated_height
 
     @pyqtProperty(bool, notify=layersChanged)
     def hasGeneratedLayers(self) -> bool:
@@ -189,6 +201,11 @@ class ProcessorBridge(QObject):
                     self._generated_near = float(meta.get("near_threshold", 0.035))
                     self._generated_far = float(meta.get("far_threshold", 0.012))
                     self._generated_feather = float(meta.get("feather_radius", 0.4))
+                    res = str(meta.get("resolution", "1920x1080"))
+                    if "x" in res:
+                        w_str, h_str = res.split("x", 1)
+                        self._generated_width = int(w_str)
+                        self._generated_height = int(h_str)
                 except (OSError, json.JSONDecodeError, ValueError):
                     pass
             self.layersChanged.emit()
@@ -224,6 +241,29 @@ class ProcessorBridge(QObject):
         feather_radius: float = 0.4,
         force: bool = False,
     ) -> None:
+        self.generateWithResolution(
+            wallpaper_path,
+            mode,
+            near_threshold,
+            far_threshold,
+            feather_radius,
+            force,
+            1920,
+            1080,
+        )
+
+    @pyqtSlot(str, str, float, float, float, bool, int, int)
+    def generateWithResolution(
+        self,
+        wallpaper_path: str,
+        mode: str = "depth",
+        near_threshold: float = 0.035,
+        far_threshold: float = 0.012,
+        feather_radius: float = 0.4,
+        force: bool = False,
+        width: int = 1920,
+        height: int = 1080,
+    ) -> None:
         if self.running:
             return
 
@@ -239,6 +279,8 @@ class ProcessorBridge(QObject):
         self._active_near = round(float(near_threshold), 3)
         self._active_far = round(float(far_threshold), 3)
         self._active_feather = round(float(feather_radius), 2)
+        self._active_width = max(640, min(7680, int(width)))
+        self._active_height = max(480, min(4320, int(height)))
         self._set_status("Generating layers…", "")
 
         proc = QProcess(self)
@@ -254,6 +296,10 @@ class ProcessorBridge(QObject):
             self._active_wallpaper,
             "--mode",
             self._active_mode,
+            "--width",
+            str(self._active_width),
+            "--height",
+            str(self._active_height),
             "--near-threshold",
             f"{self._active_near:.3f}",
             "--far-threshold",
@@ -349,6 +395,8 @@ class ProcessorBridge(QObject):
         self._generated_near = self._active_near
         self._generated_far = self._active_far
         self._generated_feather = self._active_feather
+        self._generated_width = self._active_width
+        self._generated_height = self._active_height
         self._generated_bg_url = QUrl.fromLocalFile(str(bg_path.resolve())).toString()
         self._generated_fg_url = QUrl.fromLocalFile(str(fg_path.resolve())).toString()
         self._generated_mask_url = mask_url

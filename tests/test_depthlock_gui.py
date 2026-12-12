@@ -774,6 +774,17 @@ class DepthlockPhase1FoundationTests(unittest.TestCase):
                 "ClockColor",
                 "DateColor",
                 "AccentColor",
+                "ClockScale",
+                "ClockOpacity",
+                "ClockFontWeight",
+                "DateVisible",
+                "DockOpacity",
+                "DockRadius",
+                "DockBottomMargin",
+                "ShowUserSelector",
+                "ShowSessionSelector",
+                "ShowPowerButtons",
+                "ShowPasswordToggle",
             },
         )
         for forbidden in ("SharedCacheDir", "BackgroundOverride", "ForegroundOverride"):
@@ -1050,6 +1061,152 @@ class DepthlockPhase2UiTests(unittest.TestCase):
             self.assertEqual(warnings, [])
             win.close()
             self.app.processEvents()
+
+
+class DepthlockPhase3SddmTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_new_sddm_keys_helper_roundtrip_and_reconcile(self) -> None:
+        import json
+        import subprocess
+
+        helper = REPO_ROOT / "scripts" / "depthlock-sddm-config"
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            theme_dir = t / "theme"
+            theme_dir.mkdir()
+            state_file = t / "state.json"
+
+            model = StagedSettingsModel(state_file=state_file)
+            model.clockScale = 1.25
+            model.clockOpacity = 0.85
+            model.clockFontWeight = "bold"
+            model.dateVisible = False
+            model.dockOpacity = 0.7
+            model.dockRadius = 24
+            model.dockBottomMargin = 56
+            model.showUserSelector = False
+            model.showSessionSelector = True
+            model.showPowerButtons = False
+            model.showPasswordToggle = False
+
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_dir)
+            r = subprocess.run(
+                [str(helper)],
+                input=json.dumps(model.appearancePayload()),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=True,
+            )
+            self.assertIn('"ok": true', r.stdout)
+
+            reconciled = StagedSettingsModel(state_file=state_file, sddm_theme_dir=theme_dir)
+            self.assertFalse(reconciled.dirty)
+            self.assertAlmostEqual(reconciled.clockScale, 1.25)
+            self.assertAlmostEqual(reconciled.clockOpacity, 0.85)
+            self.assertEqual(reconciled.clockFontWeight, "bold")
+            self.assertFalse(reconciled.dateVisible)
+            self.assertAlmostEqual(reconciled.dockOpacity, 0.70)
+            self.assertEqual(reconciled.dockRadius, 24)
+            self.assertEqual(reconciled.dockBottomMargin, 56)
+            self.assertFalse(reconciled.showUserSelector)
+            self.assertTrue(reconciled.showSessionSelector)
+            self.assertFalse(reconciled.showPowerButtons)
+            self.assertFalse(reconciled.showPasswordToggle)
+
+            for bad in [
+                {"ClockScale": 2.5},
+                {"ClockOpacity": 0.05},
+                {"ClockFontWeight": "black"},
+                {"DockOpacity": 0.1},
+                {"DockRadius": 40},
+                {"DockBottomMargin": 200},
+                {"ShowPowerButtons": "yes"},
+            ]:
+                r_bad = subprocess.run(
+                    [str(helper)],
+                    input=json.dumps(bad),
+                    text=True,
+                    capture_output=True,
+                    env=env,
+                    check=False,
+                )
+                self.assertNotEqual(r_bad.returncode, 0, f"Should reject {bad}")
+
+    def test_style_presets_and_non_16_9_resolution_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            model = StagedSettingsModel(state_file=t / "state.json")
+            model.applyStylePreset("Minimal")
+            self.assertAlmostEqual(model.clockScale, 0.85)
+            self.assertEqual(model.clockFontWeight, "light")
+            self.assertFalse(model.showPowerButtons)
+
+            model.applyStylePreset("Bold")
+            self.assertAlmostEqual(model.clockScale, 1.20)
+            self.assertEqual(model.clockFontWeight, "bold")
+            self.assertEqual(model.dockRadius, 16)
+
+            model.applyStylePreset("Soft")
+            self.assertEqual(model.dockRadius, 24)
+            self.assertAlmostEqual(model.dockOpacity, 0.72)
+
+            wall = t / "ultrawide.jpg"
+            Image.new("RGB", (800, 400), (30, 80, 130)).save(wall)
+            shared = t / "shared"
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=shared)
+            res = []
+            loop = QEventLoop()
+            coord.applyCompleted.connect(lambda ok, msg: (res.append((ok, msg)), loop.quit()))
+            coord.startApplyWithResolution(
+                str(wall), False, "depth", 0.035, 0.012, 0.4, {}, True, False, 2560, 1600
+            )
+            QTimer.singleShot(5000, loop.quit)
+            loop.exec()
+            self.assertEqual(len(res), 1)
+            self.assertTrue(res[0][0], res[0][1])
+            with Image.open(shared / "current" / "bg.jpg") as bg_out:
+                self.assertEqual(bg_out.size, (2560, 1600))
+
+    def test_sddm_greeter_qt6_test_mode_loads_with_all_options(self) -> None:
+        import shutil
+        import subprocess
+
+        greeter = shutil.which("sddm-greeter-qt6")
+        if not greeter:
+            self.skipTest("sddm-greeter-qt6 not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            theme_dir = t / "depthlock"
+            shutil.copytree(REPO_ROOT / "sddm", theme_dir)
+            shared = t / "shared"
+            cur = shared / "current"
+            cur.mkdir(parents=True)
+            Image.new("RGB", (2560, 1600), (35, 70, 120)).save(cur / "bg.jpg")
+            Image.new("RGBA", (2560, 1600), (200, 120, 60, 120)).save(cur / "fg.png")
+            (theme_dir / "theme.conf.user").write_text(
+                f"[General]\nSharedCacheDir={shared}\nClockScale=1.15\nClockOpacity=0.88\nClockFontWeight=medium\nDateVisible=false\nDockOpacity=0.70\nDockRadius=22\nDockBottomMargin=64\nShowUserSelector=false\nShowSessionSelector=true\nShowPowerButtons=false\nShowPasswordToggle=false\n",
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env["QT_QPA_PLATFORM"] = "offscreen"
+            proc = subprocess.run(
+                ["timeout", "2s", greeter, "--test-mode", "--theme", str(theme_dir)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertIn("Main.qml", proc.stderr)
+            self.assertNotIn("TypeError", proc.stderr)
+            self.assertNotIn("ReferenceError", proc.stderr)
+            self.assertNotIn("Cannot assign", proc.stderr)
 
 
 if __name__ == "__main__":

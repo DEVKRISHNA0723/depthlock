@@ -26,14 +26,16 @@ Rectangle {
         settingsModel.selectedWallpaper !== "" &&
         processorBridge.generatedSource === settingsModel.selectedWallpaper &&
         processorBridge.generatedMode === settingsModel.mode &&
+        processorBridge.generatedWidth === settingsModel.outputWidth &&
+        processorBridge.generatedHeight === settingsModel.outputHeight &&
         (settingsModel.mode !== "depth" || (
             Math.abs(processorBridge.generatedNear - settingsModel.nearThreshold) < 0.0005 &&
             Math.abs(processorBridge.generatedFar - settingsModel.farThreshold) < 0.0005 &&
             Math.abs(processorBridge.generatedFeather - settingsModel.featherRadius) < 0.005
         ))
 
-    readonly property real virtualWidth: 1920
-    readonly property real virtualHeight: 1080
+    readonly property real virtualWidth: settingsModel.outputWidth
+    readonly property real virtualHeight: settingsModel.outputHeight
     readonly property real fitScale: Math.min(
         Math.max(0.05, (width - 16) / virtualWidth),
         Math.max(0.05, (height - 16) / virtualHeight)
@@ -115,6 +117,10 @@ Rectangle {
             dateFormat: settingsModel.dateFormat
             clockColor: settingsModel.clockColor
             dateColor: settingsModel.dateColor
+            clockScale: settingsModel.clockScale
+            clockOpacity: settingsModel.clockOpacity
+            clockFontWeight: settingsModel.clockFontWeight
+            dateVisible: settingsModel.dateVisible
         }
 
         Image {
@@ -220,11 +226,17 @@ Rectangle {
             enabled: viewportFrame.interactive
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: Math.max(24, Math.round(virtualScreen.height * 0.04))
+            anchors.bottomMargin: settingsModel.dockBottomMargin
 
             containerWidth: virtualScreen.width
             fontFamily: settingsModel.fontFamily
             accentColor: settingsModel.accentColor
+            dockOpacity: settingsModel.dockOpacity
+            dockRadius: settingsModel.dockRadius
+            showUserSelector: settingsModel.showUserSelector
+            showSessionSelector: settingsModel.showSessionSelector
+            showPowerButtons: settingsModel.showPowerButtons
+            showPasswordToggle: settingsModel.showPasswordToggle
 
             userModel: mockUsers
             initialUserIndex: 0

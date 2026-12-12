@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QObject, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QGuiApplication
 
 from depthlock_gui.gallery_model import is_supported_image
 from depthlock_gui.key_specs import (
@@ -34,7 +35,45 @@ WALLPAPER_DEPTH_KEYS = (
     "nearThreshold",
     "farThreshold",
     "featherRadius",
+    "outputWidth",
+    "outputHeight",
 )
+
+STYLE_PRESETS: dict[str, dict[str, Any]] = {
+    "Minimal": {
+        "clockScale": 0.85,
+        "clockOpacity": 0.90,
+        "clockFontWeight": "light",
+        "dateVisible": True,
+        "dockOpacity": 0.65,
+        "dockRadius": 12,
+        "dockBottomMargin": 32,
+        "showPowerButtons": False,
+        "showPasswordToggle": False,
+    },
+    "Bold": {
+        "clockScale": 1.20,
+        "clockOpacity": 1.00,
+        "clockFontWeight": "bold",
+        "dateVisible": True,
+        "dockOpacity": 0.96,
+        "dockRadius": 16,
+        "dockBottomMargin": 44,
+        "showPowerButtons": True,
+        "showPasswordToggle": True,
+    },
+    "Soft": {
+        "clockScale": 1.00,
+        "clockOpacity": 0.92,
+        "clockFontWeight": "medium",
+        "dateVisible": True,
+        "dockOpacity": 0.72,
+        "dockRadius": 24,
+        "dockBottomMargin": 48,
+        "showPowerButtons": True,
+        "showPasswordToggle": True,
+    },
+}
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "wallpaperDir": DEFAULT_WALLPAPER_DIR,
@@ -176,6 +215,8 @@ class StagedSettingsModel(QObject):
             "nearThreshold",
             "farThreshold",
             "featherRadius",
+            "outputWidth",
+            "outputHeight",
             *APPEARANCE_KEYS,
         ):
             if key in raw:
@@ -203,6 +244,8 @@ class StagedSettingsModel(QObject):
             "nearThreshold": self._applied["nearThreshold"],
             "farThreshold": self._applied["farThreshold"],
             "featherRadius": self._applied["featherRadius"],
+            "outputWidth": self._applied["outputWidth"],
+            "outputHeight": self._applied["outputHeight"],
             **{k: self._applied[k] for k in APPEARANCE_KEYS},
         }
         tmp = self._state_file.parent / f".{self._state_file.name}.{os.getpid()}.tmp"
@@ -380,6 +423,144 @@ class StagedSettingsModel(QObject):
     def accentColor(self, value: str) -> None:
         self._update_field("accentColor", value)
 
+    @pyqtProperty(float, notify=stagedChanged)
+    def clockScale(self) -> float:
+        return float(self._staged["clockScale"])
+
+    @clockScale.setter
+    def clockScale(self, value: float) -> None:
+        ok, clamped = clamp_or_normalize_state_value("clockScale", float(value))
+        if ok:
+            self._update_field("clockScale", clamped)
+
+    @pyqtProperty(float, notify=stagedChanged)
+    def clockOpacity(self) -> float:
+        return float(self._staged["clockOpacity"])
+
+    @clockOpacity.setter
+    def clockOpacity(self, value: float) -> None:
+        ok, clamped = clamp_or_normalize_state_value("clockOpacity", float(value))
+        if ok:
+            self._update_field("clockOpacity", clamped)
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def clockFontWeight(self) -> str:
+        return str(self._staged["clockFontWeight"])
+
+    @clockFontWeight.setter
+    def clockFontWeight(self, value: str) -> None:
+        ok, norm = clamp_or_normalize_state_value("clockFontWeight", value)
+        if ok:
+            self._update_field("clockFontWeight", norm)
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def dateVisible(self) -> bool:
+        return bool(self._staged["dateVisible"])
+
+    @dateVisible.setter
+    def dateVisible(self, value: bool) -> None:
+        self._update_field("dateVisible", bool(value))
+
+    @pyqtProperty(float, notify=stagedChanged)
+    def dockOpacity(self) -> float:
+        return float(self._staged["dockOpacity"])
+
+    @dockOpacity.setter
+    def dockOpacity(self, value: float) -> None:
+        ok, clamped = clamp_or_normalize_state_value("dockOpacity", float(value))
+        if ok:
+            self._update_field("dockOpacity", clamped)
+
+    @pyqtProperty(int, notify=stagedChanged)
+    def dockRadius(self) -> int:
+        return int(self._staged["dockRadius"])
+
+    @dockRadius.setter
+    def dockRadius(self, value: int) -> None:
+        ok, clamped = clamp_or_normalize_state_value("dockRadius", int(value))
+        if ok:
+            self._update_field("dockRadius", clamped)
+
+    @pyqtProperty(int, notify=stagedChanged)
+    def dockBottomMargin(self) -> int:
+        return int(self._staged["dockBottomMargin"])
+
+    @dockBottomMargin.setter
+    def dockBottomMargin(self, value: int) -> None:
+        ok, clamped = clamp_or_normalize_state_value("dockBottomMargin", int(value))
+        if ok:
+            self._update_field("dockBottomMargin", clamped)
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def showUserSelector(self) -> bool:
+        return bool(self._staged["showUserSelector"])
+
+    @showUserSelector.setter
+    def showUserSelector(self, value: bool) -> None:
+        self._update_field("showUserSelector", bool(value))
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def showSessionSelector(self) -> bool:
+        return bool(self._staged["showSessionSelector"])
+
+    @showSessionSelector.setter
+    def showSessionSelector(self, value: bool) -> None:
+        self._update_field("showSessionSelector", bool(value))
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def showPowerButtons(self) -> bool:
+        return bool(self._staged["showPowerButtons"])
+
+    @showPowerButtons.setter
+    def showPowerButtons(self, value: bool) -> None:
+        self._update_field("showPowerButtons", bool(value))
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def showPasswordToggle(self) -> bool:
+        return bool(self._staged["showPasswordToggle"])
+
+    @showPasswordToggle.setter
+    def showPasswordToggle(self, value: bool) -> None:
+        self._update_field("showPasswordToggle", bool(value))
+
+    @pyqtProperty(int, notify=stagedChanged)
+    def outputWidth(self) -> int:
+        return int(self._staged["outputWidth"])
+
+    @outputWidth.setter
+    def outputWidth(self, value: int) -> None:
+        ok, clamped = clamp_or_normalize_state_value("outputWidth", int(value))
+        if ok:
+            self._update_field("outputWidth", clamped)
+
+    @pyqtProperty(int, notify=stagedChanged)
+    def outputHeight(self) -> int:
+        return int(self._staged["outputHeight"])
+
+    @outputHeight.setter
+    def outputHeight(self, value: int) -> None:
+        ok, clamped = clamp_or_normalize_state_value("outputHeight", int(value))
+        if ok:
+            self._update_field("outputHeight", clamped)
+
+    @pyqtProperty(int, constant=True)
+    def detectedScreenWidth(self) -> int:
+        app = QGuiApplication.instance()
+        if app is not None and app.primaryScreen() is not None:
+            w = app.primaryScreen().size().width()
+            if w >= 640:
+                return min(7680, w)
+        return 1920
+
+    @pyqtProperty(int, constant=True)
+    def detectedScreenHeight(self) -> int:
+        app = QGuiApplication.instance()
+        if app is not None and app.primaryScreen() is not None:
+            h = app.primaryScreen().size().height()
+            if h >= 480:
+                return min(4320, h)
+        return 1080
+
     @pyqtProperty(bool, notify=stagedChanged)
     def depthEnabled(self) -> bool:
         return bool(self._staged["depthEnabled"])
@@ -463,6 +644,35 @@ class StagedSettingsModel(QObject):
         if changed:
             self._emit_all_changed()
             self._set_status("Section defaults staged")
+
+    @pyqtSlot(str)
+    def applyStylePreset(self, preset_name: str) -> None:
+        preset = STYLE_PRESETS.get(preset_name)
+        if not preset:
+            return
+        changed = False
+        for k, v in preset.items():
+            if self._staged.get(k) != v:
+                self._staged[k] = v
+                changed = True
+        if changed:
+            self._emit_all_changed()
+            self._set_status(f"Applied {preset_name} preset")
+
+    @pyqtSlot()
+    def applyAutoDetectedResolution(self) -> None:
+        w = self.detectedScreenWidth
+        h = self.detectedScreenHeight
+        changed = False
+        if self._staged.get("outputWidth") != w:
+            self._staged["outputWidth"] = w
+            changed = True
+        if self._staged.get("outputHeight") != h:
+            self._staged["outputHeight"] = h
+            changed = True
+        if changed:
+            self._emit_all_changed()
+            self._set_status("Unsaved changes")
 
     @pyqtSlot(result="QVariantList")
     def changedKeys(self) -> list[str]:
