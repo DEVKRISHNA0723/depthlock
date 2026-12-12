@@ -30,9 +30,18 @@ def create_engine(
 ) -> QQmlApplicationEngine:
     if gallery_model is None:
         gallery_model = GalleryModel(parent=app)
+        gallery_model.sortBy = ui_prefs.gallerySort if ui_prefs is not None else "name"
+        gallery_model.recursive = ui_prefs.galleryRecursive if ui_prefs is not None else False
         gallery_model.set_sources(settings_model.gallery_folders, settings_model.extra_files)
     if processor_bridge is None:
         processor_bridge = ProcessorBridge(parent=app)
+    if ui_prefs is not None:
+        processor_bridge.maxCacheEntries = ui_prefs.maxCacheEntries
+        sddm_apply.maxCacheEntries = ui_prefs.maxCacheEntries
+        ui_prefs.prefsChanged.connect(lambda: setattr(processor_bridge, "maxCacheEntries", ui_prefs.maxCacheEntries))
+        ui_prefs.prefsChanged.connect(lambda: setattr(sddm_apply, "maxCacheEntries", ui_prefs.maxCacheEntries))
+        ui_prefs.prefsChanged.connect(lambda: setattr(gallery_model, "sortBy", ui_prefs.gallerySort))
+        ui_prefs.prefsChanged.connect(lambda: setattr(gallery_model, "recursive", ui_prefs.galleryRecursive))
     if sddm_apply is None:
         sddm_apply = SddmApplyCoordinator(parent=app)
         sddm_apply.applyCompleted.connect(settings_model.completeApply)
@@ -74,8 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     ui_prefs = UiPreferencesModel(parent=app)
     settings_model = StagedSettingsModel(parent=app)
     gallery_model = GalleryModel(parent=app)
+    gallery_model.sortBy = ui_prefs.gallerySort
+    gallery_model.recursive = ui_prefs.galleryRecursive
     gallery_model.set_sources(settings_model.gallery_folders, settings_model.extra_files)
     processor_bridge = ProcessorBridge(parent=app)
+    processor_bridge.maxCacheEntries = ui_prefs.maxCacheEntries
 
     engine = create_engine(
         app,

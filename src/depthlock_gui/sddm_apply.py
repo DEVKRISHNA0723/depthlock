@@ -56,6 +56,7 @@ class SddmApplyCoordinator(QObject):
         self._pending_appearance: dict[str, Any] | None = None
         self._pending_wallpaper = ""
         self._helper_missing_alert = False
+        self._max_cache_entries = 20
 
     @pyqtProperty(bool, notify=applyingChanged)
     def applying(self) -> bool:
@@ -76,6 +77,14 @@ class SddmApplyCoordinator(QObject):
     @pyqtProperty(str, constant=True)
     def helperInstallCommand(self) -> str:
         return "sudo ./scripts/install-sddm-helper.sh"
+
+    @pyqtProperty(int)
+    def maxCacheEntries(self) -> int:
+        return self._max_cache_entries
+
+    @maxCacheEntries.setter
+    def maxCacheEntries(self, value: int) -> None:
+        self._max_cache_entries = max(1, min(500, int(value)))
 
     @pyqtSlot()
     def refreshHelperStatus(self) -> None:
@@ -179,6 +188,8 @@ class SddmApplyCoordinator(QObject):
             f"{feather_radius:.2f}",
             "--cache-dir",
             str(self._sddm_cache_root),
+            "--max-cache-entries",
+            str(self._max_cache_entries),
             "--no-preview",
         ]
         proc.finished.connect(self._on_gen_finished)

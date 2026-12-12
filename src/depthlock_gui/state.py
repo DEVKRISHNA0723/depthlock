@@ -497,7 +497,7 @@ class StagedSettingsModel(QObject):
             parts.append("• Update /usr/share/sddm/themes/depthlock/theme.conf.user (requires Polkit auth)")
         if not parts:
             return "No pending SDDM changes."
-        parts.append("\nYour Caelestia desktop wallpaper and Hyprlock config will not be modified.")
+        parts.append("\nApplies to the SDDM login screen only.")
         return "\n".join(parts)
 
     @pyqtSlot(bool, str)

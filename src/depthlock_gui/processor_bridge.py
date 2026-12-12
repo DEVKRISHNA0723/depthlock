@@ -1,17 +1,17 @@
-"""Non-blocking QProcess bridge to invoke `python3 -m depthlock.cli` into an isolated SDDM cache."""
-
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 
 
 def get_sddm_cache_root(explicit: Path | None = None) -> Path:
-    """Return the isolated SDDM generation cache root (~/.cache/depthlock/sddm-cache)."""
     if explicit is not None:
         return explicit.expanduser().resolve()
     env_dir = os.environ.get("DEPTHLOCK_GUI_SDDM_CACHE_DIR")
@@ -22,12 +22,27 @@ def get_sddm_cache_root(explicit: Path | None = None) -> Path:
     return (base / "depthlock" / "sddm-cache").resolve()
 
 
-class ProcessorBridge(QObject):
-    """Runs `sys.executable -m depthlock.cli` via QProcess without blocking the GUI."""
+def build_mask_overlay_from_fg(fg_path: Path, out_path: Path) -> Path:
+    with Image.open(fg_path) as fg_img:
+        rgba = fg_img.convert("RGBA")
+        alpha = np.asarray(rgba.getchannel("A"), dtype=np.float32)
+    overlay = np.zeros((alpha.shape[0], alpha.shape[1], 4), dtype=np.uint8)
+    overlay[:, :, 0] = 239
+    overlay[:, :, 1] = 68
+    overlay[:, :, 2] = 68
+    overlay[:, :, 3] = (alpha * 0.55).clip(0, 255).astype(np.uint8)
+    tmp_path = out_path.parent / f".{out_path.name}.{os.getpid()}.tmp"
+    Image.fromarray(overlay, "RGBA").save(tmp_path, "PNG", optimize=False)
+    os.replace(tmp_path, out_path)
+    return out_path
 
+
+class ProcessorBridge(QObject):
     runningChanged = pyqtSignal()
     statusChanged = pyqtSignal()
     layersChanged = pyqtSignal()
+    maskOverlayChanged = pyqtSignal()
+    cacheStatsChanged = pyqtSignal()
     finishedWithResult = pyqtSignal(bool, str)
 
     def __init__(
@@ -44,9 +59,18 @@ class ProcessorBridge(QObject):
         self._generated_source = ""
         self._generated_bg_url = ""
         self._generated_fg_url = ""
-        self._last_elapsed = 0.0
-        self._last_peak_rss = 0.0
+        self._generated_mask_url = ""
+        self._generated_mode = ""
+        self._generated_near = 0.0
+        self._generated_far = 0.0
+        self._generated_feather = 0.0
+        self._show_mask = False
+        self._max_cache_entries = 20
         self._active_wallpaper = ""
+        self._active_mode = "depth"
+        self._active_near = 0.035
+        self._active_far = 0.012
+        self._active_feather = 0.4
 
         self._load_existing_cache_info()
 
@@ -74,9 +98,61 @@ class ProcessorBridge(QObject):
     def generatedFgUrl(self) -> str:
         return self._generated_fg_url
 
+    @pyqtProperty(str, notify=layersChanged)
+    def generatedMaskUrl(self) -> str:
+        return self._generated_mask_url
+
+    @pyqtProperty(str, notify=layersChanged)
+    def generatedMode(self) -> str:
+        return self._generated_mode
+
+    @pyqtProperty(float, notify=layersChanged)
+    def generatedNear(self) -> float:
+        return self._generated_near
+
+    @pyqtProperty(float, notify=layersChanged)
+    def generatedFar(self) -> float:
+        return self._generated_far
+
+    @pyqtProperty(float, notify=layersChanged)
+    def generatedFeather(self) -> float:
+        return self._generated_feather
+
     @pyqtProperty(bool, notify=layersChanged)
     def hasGeneratedLayers(self) -> bool:
         return bool(self._generated_bg_url and self._generated_fg_url)
+
+    @pyqtProperty(bool, notify=maskOverlayChanged)
+    def showMask(self) -> bool:
+        return self._show_mask
+
+    @showMask.setter
+    def showMask(self, value: bool) -> None:
+        bval = bool(value)
+        if self._show_mask != bval:
+            self._show_mask = bval
+            self.maskOverlayChanged.emit()
+
+    @pyqtProperty(int, notify=cacheStatsChanged)
+    def maxCacheEntries(self) -> int:
+        return self._max_cache_entries
+
+    @maxCacheEntries.setter
+    def maxCacheEntries(self, value: int) -> None:
+        ival = max(1, min(500, int(value)))
+        if self._max_cache_entries != ival:
+            self._max_cache_entries = ival
+            self.cacheStatsChanged.emit()
+
+    @pyqtProperty(int, notify=cacheStatsChanged)
+    def cacheEntryCount(self) -> int:
+        if not self._cache_root.is_dir():
+            return 0
+        return sum(
+            1
+            for child in self._cache_root.iterdir()
+            if child.is_dir() and not child.is_symlink() and not child.name.startswith(".") and child.name != "current"
+        )
 
     @pyqtProperty(str, constant=True)
     def cacheRootPath(self) -> str:
@@ -87,6 +163,15 @@ class ProcessorBridge(QObject):
         self._error_text = error
         self.statusChanged.emit()
 
+    def _ensure_mask_overlay(self, fg_path: Path) -> str:
+        mask_path = fg_path.parent / "mask_overlay.png"
+        try:
+            if not mask_path.is_file() or mask_path.stat().st_mtime < fg_path.stat().st_mtime:
+                build_mask_overlay_from_fg(fg_path, mask_path)
+            return QUrl.fromLocalFile(str(mask_path.resolve())).toString()
+        except OSError:
+            return ""
+
     def _load_existing_cache_info(self) -> None:
         current = self._cache_root / "current"
         bg = current / "bg.jpg"
@@ -95,13 +180,39 @@ class ProcessorBridge(QObject):
         if bg.is_file() and fg.is_file() and bg.stat().st_size > 0 and fg.stat().st_size > 0:
             self._generated_bg_url = QUrl.fromLocalFile(str(bg.resolve())).toString()
             self._generated_fg_url = QUrl.fromLocalFile(str(fg.resolve())).toString()
+            self._generated_mask_url = self._ensure_mask_overlay(fg.resolve())
             if meta_file.is_file():
                 try:
                     meta = json.loads(meta_file.read_text(encoding="utf-8"))
                     self._generated_source = str(meta.get("source", ""))
-                except (OSError, json.JSONDecodeError):
+                    self._generated_mode = str(meta.get("mode", "depth"))
+                    self._generated_near = float(meta.get("near_threshold", 0.035))
+                    self._generated_far = float(meta.get("far_threshold", 0.012))
+                    self._generated_feather = float(meta.get("feather_radius", 0.4))
+                except (OSError, json.JSONDecodeError, ValueError):
                     pass
             self.layersChanged.emit()
+
+    @pyqtSlot(result=bool)
+    def clearCache(self) -> bool:
+        if self.running or not self._cache_root.is_dir():
+            return False
+        for child in list(self._cache_root.iterdir()):
+            try:
+                if child.is_symlink() or child.is_file():
+                    child.unlink(missing_ok=True)
+                elif child.is_dir():
+                    shutil.rmtree(child, ignore_errors=True)
+            except OSError:
+                return False
+        self._generated_source = ""
+        self._generated_bg_url = ""
+        self._generated_fg_url = ""
+        self._generated_mask_url = ""
+        self.layersChanged.emit()
+        self.cacheStatsChanged.emit()
+        self._set_status("Cleared preview cache", "")
+        return True
 
     @pyqtSlot(str, str, float, float, float, bool)
     def generate(
@@ -124,7 +235,11 @@ class ProcessorBridge(QObject):
 
         self._cancel_requested = False
         self._active_wallpaper = str(wall.resolve())
-        self._set_status("Processing SDDM layers…", "")
+        self._active_mode = mode if mode in ("depth", "isnet") else "depth"
+        self._active_near = round(float(near_threshold), 3)
+        self._active_far = round(float(far_threshold), 3)
+        self._active_feather = round(float(feather_radius), 2)
+        self._set_status("Generating layers…", "")
 
         proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
@@ -138,15 +253,17 @@ class ProcessorBridge(QObject):
             "depthlock.cli",
             self._active_wallpaper,
             "--mode",
-            mode if mode in ("depth", "isnet") else "depth",
+            self._active_mode,
             "--near-threshold",
-            f"{near_threshold:.3f}",
+            f"{self._active_near:.3f}",
             "--far-threshold",
-            f"{far_threshold:.3f}",
+            f"{self._active_far:.3f}",
             "--feather",
-            f"{feather_radius:.2f}",
+            f"{self._active_feather:.2f}",
             "--cache-dir",
             str(self._cache_root),
+            "--max-cache-entries",
+            str(self._max_cache_entries),
             "--no-preview",
         ]
         if force:
@@ -220,15 +337,23 @@ class ProcessorBridge(QObject):
             self.finishedWithResult.emit(False, self._error_text)
             return
 
-        # Append cache-busting query? Using local file path directly; clear first so QML Image reloads cleanly.
+        mask_url = self._ensure_mask_overlay(fg_path.resolve())
+
         self._generated_bg_url = ""
         self._generated_fg_url = ""
+        self._generated_mask_url = ""
         self.layersChanged.emit()
 
         self._generated_source = self._active_wallpaper
+        self._generated_mode = self._active_mode
+        self._generated_near = self._active_near
+        self._generated_far = self._active_far
+        self._generated_feather = self._active_feather
         self._generated_bg_url = QUrl.fromLocalFile(str(bg_path.resolve())).toString()
         self._generated_fg_url = QUrl.fromLocalFile(str(fg_path.resolve())).toString()
+        self._generated_mask_url = mask_url
         self.layersChanged.emit()
+        self.cacheStatsChanged.emit()
 
         cache_hit = bool(payload.get("cache_hit"))
         elapsed = payload.get("elapsed_seconds")
