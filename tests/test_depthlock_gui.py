@@ -20,6 +20,7 @@ QQuickStyle.setStyle("Fusion")
 
 from depthlock_gui.app import create_engine
 from depthlock_gui.gallery_model import GalleryModel, scan_folders
+from depthlock_gui.hyprlock_config import HyprlockSettingsModel
 from depthlock_gui.key_specs import KEY_SPECS_SCHEMA, get_helper_sddm_specs, load_key_specs, validate_state_value
 from depthlock_gui.live_slicer import LiveSliceImageProvider, LiveSlicer
 from depthlock_gui.processor_bridge import ProcessorBridge
@@ -175,7 +176,7 @@ class DepthlockGuiStage1Tests(unittest.TestCase):
             self.assertEqual(len(roots), 1)
             win = roots[0]
 
-            for idx in range(6):
+            for idx in range(7):
                 win.setProperty("currentPage", idx)
                 self.assertEqual(win.property("currentPage"), idx)
 
@@ -1055,7 +1056,7 @@ class DepthlockPhase2UiTests(unittest.TestCase):
             self.app.processEvents()
             self.assertFalse(win.property("showSidePreview"))
 
-            for idx in range(6):
+            for idx in range(7):
                 win.setProperty("currentPage", idx)
                 self.app.processEvents()
 
@@ -1282,6 +1283,73 @@ class DepthlockPhase4LiveSlicingTests(unittest.TestCase):
             Image.new("RGB", (640, 360), (200, 50, 50)).save(wall)
             slicer.sync(str(wall), "depth", True, 1920, 1080, 0.4, 0.2, 0.4)
             self.assertFalse(slicer.available)
+
+
+class DepthlockPhase5HyprlockTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_hyprlock_include_generation_sync_and_custom_format_guard(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            sddm = StagedSettingsModel(state_file=t / "sddm.json")
+            hypr = HyprlockSettingsModel(
+                sddm,
+                hypr_json=t / "hyprlock.json",
+                watch_json=t / "watch.json",
+                include_file=t / "hypr" / "depthlock.conf",
+                main_file=t / "hypr" / "hyprlock.conf",
+            )
+
+            self.assertTrue(hypr.canSyncWithSddm)
+            hypr.clockSize = 180
+            hypr.watcherBackend = "swww"
+            hypr.publishShared = True
+            self.assertTrue(hypr.applyHyprlock(max_cache_entries=15))
+
+            conf_txt = (t / "hypr" / "depthlock.conf").read_text(encoding="utf-8")
+            self.assertIn("font_size = 180", conf_txt)
+            self.assertNotIn("colors.conf", conf_txt)
+            watch_data = json.loads((t / "watch.json").read_text(encoding="utf-8"))
+            self.assertEqual(watch_data["backend"], "swww")
+            self.assertTrue(watch_data["publish_shared"])
+            self.assertEqual(watch_data["max_cache_entries"], 15)
+
+            sddm.timeFormat = "hh:mm AP"
+            sddm.dateFormat = "yyyy-MM-dd"
+            sddm.clockScale = 1.2
+            hypr.syncWithSddm = True
+            self.assertTrue(hypr.syncWithSddm)
+            self.assertTrue(hypr.applyHyprlock())
+            synced_txt = (t / "hypr" / "depthlock.conf").read_text(encoding="utf-8")
+            self.assertIn('date +"%Y-%m-%d"', synced_txt)
+            self.assertIn('date +"%I:%M %p"', synced_txt)
+
+            sddm.timeFormat = "HH 'hrs' mm"
+            self.assertFalse(hypr.canSyncWithSddm)
+            self.assertFalse(hypr.syncWithSddm)
+
+            self.assertTrue(hypr.ensureIncludeInMainConf())
+            self.assertTrue(hypr.hasIncludeLine)
+            self.assertTrue(hypr.ensureIncludeInMainConf())
+            self.assertEqual((t / "hypr" / "hyprlock.conf").read_text(encoding="utf-8").count("source = ~/.config/hypr/depthlock.conf"), 1)
+
+    def test_helper_installer_creates_shared_cache_with_destdir(self) -> None:
+        import subprocess
+
+        install_helper = REPO_ROOT / "scripts" / "install-sddm-helper.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DESTDIR"] = str(t / "root")
+            subprocess.run(["bash", str(install_helper)], env=env, check=True, capture_output=True, text=True)
+            self.assertTrue((t / "root" / "usr" / "local" / "libexec" / "depthlock-sddm-config").is_file())
+            self.assertTrue((t / "root" / "usr" / "local" / "libexec" / "depthlock-key-specs.json").is_file())
+            self.assertTrue((t / "root" / "var" / "cache" / "depthlock" / "entries").is_dir())
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ ApplicationWindow {
     }
 
     property bool _ready: false
-    readonly property int previewPageIndex: 4
+    readonly property int previewPageIndex: 5
     property int currentPage: 0
     readonly property bool isPreviewPage: currentPage === previewPageIndex
     readonly property bool showSidePreview: !isPreviewPage &&
@@ -31,7 +31,7 @@ ApplicationWindow {
         if (typeof uiPrefs !== "undefined") {
             width = Math.max(appTokens.windowMinWidth, uiPrefs.windowWidth)
             height = Math.max(appTokens.windowMinHeight, uiPrefs.windowHeight)
-            currentPage = Math.max(0, Math.min(5, uiPrefs.lastPage))
+            currentPage = Math.max(0, Math.min(6, uiPrefs.lastPage))
         }
         _ready = true
     }
@@ -62,6 +62,13 @@ ApplicationWindow {
     Connections {
         target: processorBridge
         function onFinishedWithResult(ok, message) {
+            toastBanner.show(message, ok ? "success" : "error")
+        }
+    }
+
+    Connections {
+        target: hyprlockModel
+        function onApplied(ok, message) {
             toastBanner.show(message, ok ? "success" : "error")
         }
     }
@@ -107,6 +114,7 @@ ApplicationWindow {
                     ClockPage { tokens: appTokens }
                     LoginScreenPage { tokens: appTokens }
                     EffectPage { tokens: appTokens }
+                    LockScreenPage { tokens: appTokens }
                     PreviewPage { tokens: appTokens }
                     SettingsPage {
                         tokens: appTokens

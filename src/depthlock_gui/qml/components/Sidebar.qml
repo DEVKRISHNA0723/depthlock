@@ -11,6 +11,7 @@ Rectangle {
         { label: "Clock", iconName: "clock" },
         { label: "Login Screen", iconName: "login" },
         { label: "Effect", iconName: "depth" },
+        { label: "Lock Screen", iconName: "lockscreen" },
         { label: "Preview", iconName: "preview" },
         { label: "Settings", iconName: "settings" }
     ]

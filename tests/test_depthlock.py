@@ -539,6 +539,122 @@ class DepthlockTests(unittest.TestCase):
             raw_dir = Path(res["raw_depth_dir"])
             self.assertTrue((raw_dir / "depth_preview.npy").is_file())
 
+    def test_hyprlock_include_only_mode_idempotent_and_reversible(self) -> None:
+        import os
+        import subprocess
+
+        repo_root = Path(__file__).resolve().parents[1]
+        install_sh = repo_root / "scripts" / "install-hyprlock.sh"
+        restore_sh = repo_root / "scripts" / "restore-hyprlock.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg_home = tmp_path / "config"
+            hypr_conf = cfg_home / "hypr" / "hyprlock.conf"
+            hypr_conf.parent.mkdir(parents=True)
+            hypr_conf.write_text("# user custom hyprlock\n", encoding="utf-8")
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": str(tmp_path / "home"),
+                    "XDG_CONFIG_HOME": str(cfg_home),
+                    "DEPTHLOCK_TEST_MODE": "1",
+                }
+            )
+            subprocess.run(["bash", str(install_sh), "--include-only"], env=env, check=True)
+            subprocess.run(["bash", str(install_sh), "--include-only"], env=env, check=True)
+
+            text = hypr_conf.read_text(encoding="utf-8")
+            self.assertEqual(text.count("source = ~/.config/hypr/depthlock.conf"), 1)
+            self.assertIn("# user custom hyprlock", text)
+            inc_text = (cfg_home / "hypr" / "depthlock.conf").read_text(encoding="utf-8")
+            self.assertNotIn("colors.conf", inc_text)
+            self.assertNotIn("check-capslock.sh", inc_text)
+
+            subprocess.run(["bash", str(restore_sh)], env=env, check=True)
+            self.assertIn("# user custom hyprlock", hypr_conf.read_text(encoding="utf-8"))
+
+    def test_watcher_backends_and_watch_json_reload(self) -> None:
+        import json
+        from unittest.mock import patch
+        from depthlock.watcher import (
+            parse_hyprpaper_output,
+            parse_swww_query_output,
+            resolve_wallpaper_for_backend,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            w_file = t / "hook.jpg"
+            w_swww = t / "swww.jpg"
+            w_hypr = t / "hypr.jpg"
+            w_cael = t / "cael.jpg"
+            for p in (w_file, w_swww, w_hypr, w_cael):
+                Image.new("RGB", (64, 36), (10, 20, 30)).save(p)
+
+            state_dir = t / "state"
+            state_dir.mkdir()
+            (state_dir / "path.txt").write_text(str(w_cael), encoding="utf-8")
+
+            self.assertEqual(
+                parse_swww_query_output(f"eDP-1: 1920x1080, scale: 1, currently displaying: image: {w_swww}\n"),
+                w_swww.resolve(),
+            )
+            self.assertEqual(
+                parse_hyprpaper_output(f"DP-1 = {w_hypr}\n"),
+                w_hypr.resolve(),
+            )
+
+            with patch("depthlock.watcher.query_swww_wallpaper", return_value=w_swww.resolve()), patch(
+                "depthlock.watcher.query_hyprpaper_wallpaper", return_value=w_hypr.resolve()
+            ):
+                self.assertEqual(resolve_wallpaper_for_backend("auto", str(w_file), state_dir), w_file.resolve())
+                self.assertEqual(resolve_wallpaper_for_backend("auto", "", state_dir), w_swww.resolve())
+                self.assertEqual(resolve_wallpaper_for_backend("hyprpaper", "", state_dir), w_hypr.resolve())
+                self.assertEqual(resolve_wallpaper_for_backend("caelestia", "", state_dir), w_cael.resolve())
+
+            with patch("depthlock.watcher.query_swww_wallpaper", return_value=None), patch(
+                "depthlock.watcher.query_hyprpaper_wallpaper", return_value=w_hypr.resolve()
+            ):
+                self.assertEqual(resolve_wallpaper_for_backend("auto", "", state_dir), w_hypr.resolve())
+
+            watch_json = t / "watch.json"
+            watch_json.write_text(
+                json.dumps(
+                    {
+                        "backend": "file",
+                        "wallpaper_file": str(w_file),
+                        "mode": "isnet",
+                        "width": 1280,
+                        "height": 720,
+                        "publish_shared": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cache_dir = t / "cache"
+            shared_dir = t / "shared"
+            with patch(
+                "depthlock.watcher.run_generation_subprocess",
+                return_value=(True, {"cache_key": "k1", "bg_path": str(w_file), "fg_path": str(w_file), "cache_hit": False}),
+            ) as mock_run:
+                rc = watcher_main(
+                    [
+                        "--once",
+                        "--config",
+                        str(watch_json),
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--shared-cache-dir",
+                        str(shared_dir),
+                    ]
+                )
+                self.assertEqual(rc, 0)
+                called_settings = mock_run.call_args[0][1]
+                self.assertEqual(called_settings.mode, "isnet")
+                self.assertEqual((called_settings.width, called_settings.height), (1280, 720))
+
 
 if __name__ == "__main__":
     unittest.main()

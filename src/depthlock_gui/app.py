@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QApplication
 
 from depthlock_gui import __version__
 from depthlock_gui.gallery_model import GalleryModel
+from depthlock_gui.hyprlock_config import HyprlockSettingsModel
 from depthlock_gui.live_slicer import LiveSliceImageProvider, LiveSlicer
 from depthlock_gui.processor_bridge import ProcessorBridge
 from depthlock_gui.sddm_apply import SddmApplyCoordinator
@@ -29,6 +30,7 @@ def create_engine(
     sddm_apply: SddmApplyCoordinator | None = None,
     ui_prefs: UiPreferencesModel | None = None,
     live_slicer: LiveSlicer | None = None,
+    hyprlock_model: HyprlockSettingsModel | None = None,
 ) -> QQmlApplicationEngine:
     if gallery_model is None:
         gallery_model = GalleryModel(parent=app)
@@ -42,6 +44,8 @@ def create_engine(
         sddm_apply.applyCompleted.connect(settings_model.completeApply)
     if ui_prefs is None:
         ui_prefs = UiPreferencesModel(parent=app)
+    if hyprlock_model is None:
+        hyprlock_model = HyprlockSettingsModel(settings_model, parent=app)
 
     provider = LiveSliceImageProvider()
     if live_slicer is None:
@@ -89,6 +93,7 @@ def create_engine(
     ctx.setContextProperty("sddmApply", sddm_apply)
     ctx.setContextProperty("uiPrefs", ui_prefs)
     ctx.setContextProperty("liveSlicer", live_slicer)
+    ctx.setContextProperty("hyprlockModel", hyprlock_model)
     ctx.setContextProperty("appVersion", __version__)
 
     qml_dir = Path(__file__).resolve().parent / "qml"
