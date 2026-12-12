@@ -7,7 +7,15 @@ if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" && "${EUID}" -ne 0 ]]; then
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET_USER="${SUDO_USER:-dev}"
+TARGET_USER="${DEPTHLOCK_SDDM_USER:-${SUDO_USER:-}}"
+if [[ -z "${TARGET_USER}" ]]; then
+  if [[ "${DEPTHLOCK_TEST_MODE:-0}" == "1" ]]; then
+    TARGET_USER="$(id -un)"
+  else
+    echo "Error: SUDO_USER or DEPTHLOCK_SDDM_USER must be set." >&2
+    exit 1
+  fi
+fi
 SDDM_GROUP="${DEPTHLOCK_SDDM_GROUP:-sddm}"
 SHARED_CACHE="${DEPTHLOCK_SHARED_CACHE:-/var/cache/depthlock}"
 THEME_SRC="${REPO_ROOT}/sddm"
@@ -58,6 +66,11 @@ install -m 0644 "${THEME_SRC}/theme.conf" "${THEME_STAGING}/theme.conf"
 install -m 0644 "${THEME_SRC}/Main.qml" "${THEME_STAGING}/Main.qml"
 install -m 0644 "${THEME_SRC}/Components/DepthClock.qml" "${THEME_STAGING}/Components/DepthClock.qml"
 install -m 0644 "${THEME_SRC}/Components/LoginDock.qml" "${THEME_STAGING}/Components/LoginDock.qml"
+install -m 0644 "${THEME_SRC}/Components/LoginDockView.qml" "${THEME_STAGING}/Components/LoginDockView.qml"
+if [[ -f "${THEME_DST}/theme.conf.user" && ! -L "${THEME_DST}/theme.conf.user" ]]; then
+  cp -a "${THEME_DST}/theme.conf.user" "${THEME_STAGING}/theme.conf.user"
+  chmod 0644 "${THEME_STAGING}/theme.conf.user"
+fi
 if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" ]]; then
   chown -R root:root "${THEME_STAGING}"
 fi

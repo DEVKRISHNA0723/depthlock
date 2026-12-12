@@ -376,15 +376,19 @@ class DepthlockTests(unittest.TestCase):
                 }
             )
 
-            # First install
             r1 = subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
             self.assertIn("Current=depthlock", conf_file.read_text(encoding="utf-8"))
             self.assertIn("systemctl --user restart depthlock-watch.service", r1.stdout)
+            theme_dst = tmp_path / "themes" / "depthlock"
+            self.assertTrue((theme_dst / "Components" / "LoginDockView.qml").is_file())
+            user_conf = theme_dst / "theme.conf.user"
+            user_conf.write_text("[General]\nFont=Inter\n", encoding="utf-8")
             backups_after_1 = list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))
             self.assertEqual(len(backups_after_1), 1)
 
-            # Repeated install should keep historical backup and preserve original restore target
             subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertTrue(user_conf.is_file())
+            self.assertEqual(user_conf.read_text(encoding="utf-8"), "[General]\nFont=Inter\n")
             backups_after_2 = list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))
             self.assertEqual(len(backups_after_2), 2)
 
