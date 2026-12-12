@@ -10,7 +10,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
-from PyQt6.QtCore import QAbstractListModel, QEventLoop, QModelIndex, QObject, QTimer, Qt, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QAbstractListModel, QEvent, QEventLoop, QModelIndex, QObject, QTimer, Qt, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusVariant
 from PyQt6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PyQt6.QtQuickControls2 import QQuickStyle
@@ -174,8 +174,7 @@ class DepthlockGuiStage1Tests(unittest.TestCase):
             self.assertEqual(len(roots), 1)
             win = roots[0]
 
-            # Navigate through all 4 pages including Preview
-            for idx in range(4):
+            for idx in range(6):
                 win.setProperty("currentPage", idx)
                 self.assertEqual(win.property("currentPage"), idx)
 
@@ -300,7 +299,9 @@ class DepthlockGuiStage2SharedComponentTests(unittest.TestCase):
         roots = engine.rootObjects()
         self.assertEqual(len(roots), 1)
         win = roots[0]
-        win.setProperty("currentPage", 3)
+        win.setProperty("currentPage", win.property("previewPageIndex"))
+        self.app.processEvents()
+        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.app.processEvents()
 
         # Verify no sddm context property exists in Control Center engine
@@ -657,7 +658,9 @@ class DepthlockGuiStage5Tests(unittest.TestCase):
             engine = create_engine(self.app, detector, model, gallery, bridge, coord)
             engine.warnings.connect(lambda w: warnings.extend([str(x.toString()) for x in w]))
             win = engine.rootObjects()[0]
-            win.setProperty("currentPage", 3)
+            win.setProperty("currentPage", win.property("previewPageIndex"))
+            self.app.processEvents()
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             self.app.processEvents()
 
             clocks = [
@@ -679,9 +682,8 @@ class DepthlockGuiStage5Tests(unittest.TestCase):
             self.assertGreater(clock.property("x"), x_left)
             self.assertGreater(clock.property("y"), y_top)
 
-            # Resize window and verify zero QML warnings
-            win.setProperty("width", 780)
-            win.setProperty("height", 520)
+            win.setProperty("width", 900)
+            win.setProperty("height", 600)
             self.app.processEvents()
             self.assertEqual(warnings, [])
             win.close()
@@ -920,6 +922,132 @@ class DepthlockPhase1FoundationTests(unittest.TestCase):
             engine = create_engine(self.app, detector, model, sddm_apply=coord, ui_prefs=prefs)
             win = engine.rootObjects()[0]
             self.app.processEvents()
+            win.close()
+            self.app.processEvents()
+
+
+class DepthlockPhase2UiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_gallery_search_sort_recursive_and_remove_extra(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            root_dir = t / "walls"
+            sub_dir = root_dir / "nested"
+            sub_dir.mkdir(parents=True)
+            f1 = root_dir / "alpha.jpg"
+            f2 = root_dir / "beta.png"
+            f3 = sub_dir / "gamma.jpg"
+            extra = t / "single.webp"
+            for p in (f1, f2, f3, extra):
+                Image.new("RGB", (64, 36), (30, 60, 90)).save(p)
+            os.utime(f1, (1000, 1000))
+            os.utime(f2, (3000, 3000))
+            os.utime(f3, (2000, 2000))
+            os.utime(extra, (4000, 4000))
+
+            gm = GalleryModel(default_dir=root_dir)
+            self.assertEqual(gm.addImageFile(str(extra)), str(extra.resolve()))
+            loop = QEventLoop()
+            QTimer.singleShot(250, loop.quit)
+            loop.exec()
+            self.assertEqual(gm.count, 3)
+
+            gm.recursive = True
+            QTimer.singleShot(250, loop.quit)
+            loop.exec()
+            self.assertEqual(gm.count, 4)
+
+            gm.sortBy = "date"
+            QTimer.singleShot(250, loop.quit)
+            loop.exec()
+            first_name = gm.data(gm.index(0, 0), GalleryModel.NameRole)
+            self.assertEqual(first_name, "single.webp")
+
+            gm.searchQuery = "gam"
+            self.assertEqual(gm.count, 1)
+            self.assertEqual(gm.data(gm.index(0, 0), GalleryModel.NameRole), "gamma.jpg")
+
+            gm.searchQuery = ""
+            self.assertTrue(gm.removeImageFile(str(extra)))
+            QTimer.singleShot(250, loop.quit)
+            loop.exec()
+            self.assertEqual(gm.count, 3)
+
+    def test_mask_overlay_from_fg_alpha(self) -> None:
+        from depthlock_gui.processor_bridge import build_mask_overlay_from_fg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            fg = t / "fg.png"
+            out = t / "mask_overlay.png"
+            img = Image.new("RGBA", (20, 20), (10, 20, 30, 0))
+            for y in range(10):
+                for x in range(10):
+                    img.putpixel((x, y), (10, 20, 30, 255))
+            img.save(fg)
+            build_mask_overlay_from_fg(fg, out)
+            self.assertTrue(out.is_file())
+            with Image.open(out) as res:
+                self.assertEqual(res.getpixel((5, 5))[3], 140)
+                self.assertEqual(res.getpixel((15, 15))[3], 0)
+
+    def test_live_validation_and_section_reset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            m = StagedSettingsModel(state_file=t / "state.json")
+            self.assertFalse(m.hasValidationErrors)
+
+            m.clockColor = "not-a-hex"
+            self.assertTrue(m.hasValidationErrors)
+            self.assertNotEqual(m.fieldError("clockColor"), "")
+
+            m.resetField("clockColor")
+            self.assertFalse(m.hasValidationErrors)
+            self.assertEqual(m.clockColor, DEFAULT_SETTINGS["clockColor"])
+
+            m.fontFamily = "Bad;Font"
+            self.assertTrue(m.hasValidationErrors)
+            m.resetSection(["fontFamily", "timeFormat", "dateFormat"])
+            self.assertFalse(m.hasValidationErrors)
+
+    def test_side_preview_responsive_autohide_and_zero_qml_warnings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            detector = ThemeDetector()
+            model = StagedSettingsModel(state_file=t / "state.json")
+            prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=t / "shared")
+            warnings: list[str] = []
+
+            engine = create_engine(self.app, detector, model, gallery, bridge, coord, prefs)
+            engine.warnings.connect(lambda w: warnings.extend([str(x.toString()) for x in w]))
+            win = engine.rootObjects()[0]
+            win.setProperty("currentPage", 1)
+            win.setProperty("width", 1220)
+            self.app.processEvents()
+            self.assertTrue(win.property("showSidePreview"))
+
+            win.setProperty("width", 900)
+            self.app.processEvents()
+            self.assertFalse(win.property("showSidePreview"))
+
+            win.setProperty("width", 1220)
+            win.setProperty("currentPage", win.property("previewPageIndex"))
+            self.app.processEvents()
+            self.assertFalse(win.property("showSidePreview"))
+
+            for idx in range(6):
+                win.setProperty("currentPage", idx)
+                self.app.processEvents()
+
+            self.assertEqual(warnings, [])
             win.close()
             self.app.processEvents()
 

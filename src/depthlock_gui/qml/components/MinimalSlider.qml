@@ -6,12 +6,9 @@ Slider {
     required property var tokens
 
     hoverEnabled: true
+    activeFocusOnTab: true
     implicitHeight: 28
-    opacity: enabled ? 1.0 : 0.42
-
-    Behavior on opacity {
-        NumberAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-    }
+    opacity: enabled ? 1.0 : 0.45
 
     background: Rectangle {
         x: slider.leftPadding
@@ -19,31 +16,26 @@ Slider {
         width: slider.availableWidth
         height: 4
         radius: 2
-        color: tokens.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.10)
+        color: tokens.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.14)
 
         Rectangle {
             width: slider.visualPosition * parent.width
             height: parent.height
             radius: 2
             color: slider.hovered || slider.pressed || slider.activeFocus ? tokens.accentHover : tokens.accent
-
-            Behavior on color {
-                ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-            }
         }
     }
 
     handle: Rectangle {
         x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
         y: slider.topPadding + slider.availableHeight / 2 - height / 2
-        implicitWidth: 14
-        implicitHeight: 14
-        radius: 7
-        color: slider.pressed ? tokens.accentText : "#F4F4F5"
+        implicitWidth: 16
+        implicitHeight: 16
+        radius: 8
+        color: "#FFFFFF"
         border.width: slider.activeFocus || slider.pressed || slider.hovered ? 2 : 1
-        border.color: slider.activeFocus || slider.pressed || slider.hovered ? tokens.accent : tokens.borderHover
+        border.color: slider.activeFocus ? tokens.focusRing : (slider.pressed || slider.hovered ? tokens.accent : tokens.borderHover)
 
-        // Subtle focus/hover halo
         Rectangle {
             anchors.centerIn: parent
             width: parent.width + 8

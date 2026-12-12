@@ -8,29 +8,62 @@ import "pages"
 ApplicationWindow {
     id: win
     visible: true
-    width: typeof uiPrefs !== "undefined" ? uiPrefs.windowWidth : 1040
-    height: typeof uiPrefs !== "undefined" ? uiPrefs.windowHeight : 680
-    minimumWidth: 780
-    minimumHeight: 520
+    width: appTokens.windowDefaultWidth
+    height: appTokens.windowDefaultHeight
+    minimumWidth: appTokens.windowMinWidth
+    minimumHeight: appTokens.windowMinHeight
     title: "DepthLock Control Center" + (settingsModel.dirty ? " *" : "")
-    color: tokens.windowBg
+    color: appTokens.windowBg
 
     ThemeTokens {
-        id: tokens
+        id: appTokens
     }
 
-    property int currentPage: typeof uiPrefs !== "undefined" ? Math.max(0, Math.min(3, uiPrefs.lastPage)) : 0
+    property bool _ready: false
+    readonly property int previewPageIndex: 4
+    property int currentPage: 0
+    readonly property bool isPreviewPage: currentPage === previewPageIndex
+    readonly property bool showSidePreview: !isPreviewPage &&
+        width >= appTokens.previewAutoHideWidth &&
+        (typeof uiPrefs === "undefined" || uiPrefs.previewPanelVisible)
+
+    Component.onCompleted: {
+        if (typeof uiPrefs !== "undefined") {
+            width = Math.max(appTokens.windowMinWidth, uiPrefs.windowWidth)
+            height = Math.max(appTokens.windowMinHeight, uiPrefs.windowHeight)
+            currentPage = Math.max(0, Math.min(5, uiPrefs.lastPage))
+        }
+        _ready = true
+    }
+
     onCurrentPageChanged: {
-        if (typeof uiPrefs !== "undefined" && uiPrefs.lastPage !== currentPage)
+        if (_ready && typeof uiPrefs !== "undefined" && uiPrefs.lastPage !== currentPage)
             uiPrefs.lastPage = currentPage
     }
     onWidthChanged: {
-        if (typeof uiPrefs !== "undefined" && visible && width >= minimumWidth)
+        if (_ready && typeof uiPrefs !== "undefined" && visible && width >= minimumWidth)
             uiPrefs.windowWidth = width
     }
     onHeightChanged: {
-        if (typeof uiPrefs !== "undefined" && visible && height >= minimumHeight)
+        if (_ready && typeof uiPrefs !== "undefined" && visible && height >= minimumHeight)
             uiPrefs.windowHeight = height
+    }
+
+    Connections {
+        target: sddmApply
+        function onApplyCompleted(ok, message) {
+            toastBanner.show(message, ok ? "success" : "error")
+            if (ok) {
+                settingsModel.completeApply(true, "All changes saved")
+            }
+        }
+    }
+
+    Connections {
+        target: processorBridge
+        function onFinishedWithResult(ok, message) {
+            toastBanner.show(message, ok ? "success" : "error")
+        }
     }
 
     RowLayout {
@@ -40,34 +73,67 @@ ApplicationWindow {
         Sidebar {
             id: sidebar
             Layout.fillHeight: true
-            tokens: tokens
+            tokens: appTokens
             currentIndex: win.currentPage
             onNavigate: function(idx) {
                 win.currentPage = idx
             }
-            onOpenAbout: aboutDialog.open()
         }
 
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumWidth: 0
             spacing: 0
 
-            // Main content area with generous editorial spacing
-            StackLayout {
-                id: pageStack
+            RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
-                Layout.topMargin: 24
-                Layout.bottomMargin: 20
-                currentIndex: win.currentPage
+                Layout.minimumWidth: 0
+                spacing: 0
 
-                WallpaperPage { tokens: tokens }
-                AppearancePage { tokens: tokens }
-                DepthPage { tokens: tokens }
-                PreviewPage { tokens: tokens }
+                StackLayout {
+                    id: pageStack
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    Layout.leftMargin: appTokens.spaceLg
+                    Layout.rightMargin: appTokens.spaceLg
+                    Layout.topMargin: appTokens.spaceLg
+                    Layout.bottomMargin: appTokens.spaceMd
+                    currentIndex: win.currentPage
+
+                    WallpaperPage { tokens: appTokens }
+                    ClockPage { tokens: appTokens }
+                    LoginScreenPage { tokens: appTokens }
+                    EffectPage { tokens: appTokens }
+                    PreviewPage { tokens: appTokens }
+                    SettingsPage {
+                        tokens: appTokens
+                        onCacheCleared: toastBanner.show("Cleared SDDM preview cache", "info")
+                        onPrefsReset: toastBanner.show("Reset UI preferences to defaults", "info")
+                    }
+                }
+
+                Loader {
+                    id: sidePreviewLoader
+                    active: win.showSidePreview
+                    visible: active
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: appTokens.previewPanelWidth
+                    Layout.minimumWidth: appTokens.previewPanelWidth
+                    Layout.maximumWidth: appTokens.previewPanelWidth
+                    sourceComponent: Component {
+                        LivePreviewPanel {
+                            tokens: appTokens
+                            onOpenFullPreview: win.currentPage = win.previewPageIndex
+                            onHidePanel: {
+                                if (typeof uiPrefs !== "undefined")
+                                    uiPrefs.previewPanelVisible = false
+                            }
+                        }
+                    }
+                }
             }
 
             Rectangle {
@@ -75,51 +141,43 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 visible: sddmApply.helperMissingAlert || (!sddmApply.helperInstalled && settingsModel.needsAppearanceWrite())
                 implicitHeight: helperBannerRow.implicitHeight + 16
-                color: tokens.warningBg
+                color: appTokens.warningBg
 
                 Rectangle {
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
                     height: 1
-                    color: tokens.warningBorder
+                    color: appTokens.warningBorder
                 }
 
                 RowLayout {
                     id: helperBannerRow
                     anchors.fill: parent
-                    anchors.leftMargin: 28
-                    anchors.rightMargin: 28
+                    anchors.leftMargin: appTokens.spaceLg
+                    anchors.rightMargin: appTokens.spaceLg
                     anchors.topMargin: 8
                     anchors.bottomMargin: 8
-                    spacing: 12
+                    spacing: appTokens.spaceSm
 
                     Label {
                         text: "SDDM helper not installed. Run in terminal: " + sddmApply.helperInstallCommand
-                        color: tokens.warningText
-                        font.family: tokens.sansFont
-                        font.pixelSize: 12
+                        color: appTokens.warningText
+                        font.family: appTokens.sansFont
+                        font.pixelSize: appTokens.fontXs
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
 
                     MinimalButton {
                         id: copyHelperBtn
-                        tokens: tokens
-                        text: copied ? "Copied" : "Copy Command"
+                        tokens: appTokens
+                        text: "Copy Command"
                         variant: "secondary"
                         size: "sm"
-                        property bool copied: false
                         onClicked: {
-                            if (sddmApply.copyHelperCommand()) {
-                                copied = true
-                                copyResetTimer.restart()
-                            }
-                        }
-                        Timer {
-                            id: copyResetTimer
-                            interval: 2000
-                            onTriggered: copyHelperBtn.copied = false
+                            if (sddmApply.copyHelperCommand())
+                                toastBanner.show("Copied install command to clipboard", "info")
                         }
                     }
                 }
@@ -127,22 +185,22 @@ ApplicationWindow {
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 56
-                color: tokens.surfaceBg
+                height: appTokens.footerHeight
+                color: appTokens.surfaceBg
 
                 Rectangle {
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
                     height: 1
-                    color: tokens.divider
+                    color: appTokens.divider
                 }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 28
-                    anchors.rightMargin: 28
-                    spacing: 12
+                    anchors.leftMargin: appTokens.spaceLg
+                    anchors.rightMargin: appTokens.spaceLg
+                    spacing: appTokens.spaceSm
 
                     BusyIndicator {
                         visible: sddmApply.applying
@@ -153,29 +211,52 @@ ApplicationWindow {
 
                     Rectangle {
                         visible: !sddmApply.applying
-                        width: 7
-                        height: 7
-                        radius: 3.5
-                        color: settingsModel.dirty ? tokens.accent : tokens.textMuted
-                        opacity: settingsModel.dirty ? 1.0 : 0.45
-
-                        Behavior on color {
-                            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-                        }
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: settingsModel.hasValidationErrors
+                            ? appTokens.dangerText
+                            : (settingsModel.dirty ? appTokens.accentLabel : appTokens.textMuted)
                     }
 
                     Label {
-                        text: sddmApply.applying ? sddmApply.status : settingsModel.statusMessage
-                        color: settingsModel.dirty || sddmApply.applying ? tokens.textPrimary : tokens.textSecondary
-                        font.family: tokens.sansFont
-                        font.pixelSize: 12
+                        text: {
+                            if (sddmApply.applying)
+                                return sddmApply.status
+                            if (settingsModel.hasValidationErrors)
+                                return "Fix invalid fields before applying"
+                            if (settingsModel.dirty)
+                                return "Unsaved changes"
+                            return "All changes saved"
+                        }
+                        color: {
+                            if (settingsModel.hasValidationErrors)
+                                return appTokens.dangerText
+                            if (settingsModel.dirty || sddmApply.applying)
+                                return appTokens.textPrimary
+                            return appTokens.textSecondary
+                        }
+                        font.family: appTokens.sansFont
+                        font.pixelSize: appTokens.fontSm
                         font.weight: settingsModel.dirty || sddmApply.applying ? Font.Medium : Font.Normal
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
 
                     MinimalButton {
-                        tokens: tokens
+                        tokens: appTokens
+                        text: (typeof uiPrefs !== "undefined" && uiPrefs.previewPanelVisible) ? "Hide Preview" : "Show Preview"
+                        variant: "ghost"
+                        size: "sm"
+                        visible: !win.isPreviewPage && win.width >= appTokens.previewAutoHideWidth
+                        onClicked: {
+                            if (typeof uiPrefs !== "undefined")
+                                uiPrefs.previewPanelVisible = !uiPrefs.previewPanelVisible
+                        }
+                    }
+
+                    MinimalButton {
+                        tokens: appTokens
                         text: "Cancel"
                         variant: "secondary"
                         size: "sm"
@@ -184,16 +265,19 @@ ApplicationWindow {
                     }
 
                     MinimalButton {
-                        tokens: tokens
+                        tokens: appTokens
                         text: "Reset"
                         variant: "ghost"
                         size: "sm"
                         enabled: settingsModel.dirty && !sddmApply.applying
-                        onClicked: settingsModel.reset()
+                        onClicked: {
+                            settingsModel.reset()
+                            toastBanner.show("Reverted unsaved changes", "info")
+                        }
                     }
 
                     MinimalButton {
-                        tokens: tokens
+                        tokens: appTokens
                         text: "Apply Changes"
                         variant: "primary"
                         size: "sm"
@@ -205,6 +289,16 @@ ApplicationWindow {
         }
     }
 
+    ToastBanner {
+        id: toastBanner
+        tokens: appTokens
+        z: 50
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: appTokens.spaceLg
+        anchors.bottomMargin: appTokens.footerHeight + appTokens.spaceSm
+    }
+
     Dialog {
         id: confirmApplyDialog
         title: "Apply SDDM Changes"
@@ -214,21 +308,10 @@ ApplicationWindow {
         padding: 22
 
         background: Rectangle {
-            color: tokens.surfaceElevatedBg
-            border.color: tokens.borderHover
+            color: appTokens.surfaceElevatedBg
+            border.color: appTokens.borderHover
             border.width: 1
-            radius: tokens.radiusLg
-
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.topMargin: 1
-                anchors.leftMargin: 2
-                anchors.rightMargin: 2
-                height: 1
-                color: tokens.innerHighlight
-            }
+            radius: appTokens.radiusLg
         }
 
         header: Item {
@@ -245,21 +328,20 @@ ApplicationWindow {
 
                 Label {
                     text: "Apply SDDM Changes"
-                    color: tokens.textPrimary
-                    font.family: tokens.sansFont
-                    font.pixelSize: 15
+                    color: appTokens.textPrimary
+                    font.family: appTokens.sansFont
+                    font.pixelSize: appTokens.fontLg
                     font.weight: Font.DemiBold
-                    font.letterSpacing: -0.2
                 }
             }
         }
 
         contentItem: Label {
             text: settingsModel.applySummary()
-            color: tokens.textSecondary
-            font.family: tokens.sansFont
-            font.pixelSize: 12
-            lineHeight: 1.55
+            color: appTokens.textSecondary
+            font.family: appTokens.sansFont
+            font.pixelSize: appTokens.fontSm
+            lineHeight: 1.5
             wrapMode: Text.WordWrap
         }
 
@@ -278,7 +360,7 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
 
                 MinimalButton {
-                    tokens: tokens
+                    tokens: appTokens
                     text: "Cancel"
                     variant: "secondary"
                     size: "sm"
@@ -286,7 +368,7 @@ ApplicationWindow {
                 }
 
                 MinimalButton {
-                    tokens: tokens
+                    tokens: appTokens
                     text: "Apply"
                     variant: "primary"
                     size: "sm"
@@ -308,10 +390,5 @@ ApplicationWindow {
                 settingsModel.needsAppearanceWrite()
             )
         }
-    }
-
-    AboutDialog {
-        id: aboutDialog
-        tokens: tokens
     }
 }

@@ -6,20 +6,19 @@ Rectangle {
     id: sidebar
     required property var tokens
     property int currentIndex: 0
-    signal navigate(int index)
-    signal openAbout()
-
-    readonly property var navItems: [
+    property var navItems: [
         { label: "Wallpaper", iconName: "wallpaper" },
-        { label: "Appearance", iconName: "appearance" },
-        { label: "Depth", iconName: "depth" },
-        { label: "Preview", iconName: "preview" }
+        { label: "Clock", iconName: "clock" },
+        { label: "Login Screen", iconName: "login" },
+        { label: "Effect", iconName: "depth" },
+        { label: "Preview", iconName: "preview" },
+        { label: "Settings", iconName: "settings" }
     ]
+    signal navigate(int index)
 
-    implicitWidth: 204
+    implicitWidth: tokens.sidebarWidth
     color: tokens.sidebarBg
 
-    // Right 1px hairline border
     Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
@@ -33,18 +32,17 @@ Rectangle {
         anchors.margins: 14
         spacing: 4
 
-        // Brand header
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            Layout.bottomMargin: 18
+            Layout.bottomMargin: 16
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             spacing: 10
 
             Rectangle {
-                width: 26
-                height: 26
+                width: 28
+                height: 28
                 radius: tokens.radiusSm
                 color: tokens.accentMuted
                 border.width: 1
@@ -67,37 +65,23 @@ Rectangle {
                     text: "DepthLock"
                     color: tokens.textPrimary
                     font.family: tokens.sansFont
-                    font.pixelSize: 14
+                    font.pixelSize: tokens.fontLg
                     font.weight: Font.DemiBold
-                    font.letterSpacing: -0.25
                 }
 
                 Label {
-                    text: "SDDM CONTROL"
+                    text: "v" + (typeof appVersion !== "undefined" ? appVersion : "0.1.0")
                     color: tokens.textMuted
                     font.family: tokens.monoFont
-                    font.pixelSize: 10
-                    font.letterSpacing: 0.8
+                    font.pixelSize: tokens.fontXs
                 }
             }
         }
 
-        // Section eyebrow
-        Label {
-            text: "WORKSPACE"
-            color: tokens.textMuted
-            font.family: tokens.monoFont
-            font.pixelSize: 10
-            font.letterSpacing: 1.0
-            Layout.leftMargin: 10
-            Layout.bottomMargin: 4
-        }
-
-        // Navigation items
         Repeater {
             model: sidebar.navItems
 
-            delegate: Rectangle {
+            delegate: Button {
                 id: navBtn
                 required property var modelData
                 required property int index
@@ -105,122 +89,57 @@ Rectangle {
                 readonly property bool selected: sidebar.currentIndex === index
 
                 Layout.fillWidth: true
-                height: 36
-                radius: tokens.radiusSm
-                color: selected
-                    ? tokens.activeNavBg
-                    : (navMouse.containsMouse ? tokens.hoverBg : "transparent")
-                border.width: selected ? 1 : 0
-                border.color: tokens.borderHover
+                implicitHeight: 38
+                hoverEnabled: true
+                activeFocusOnTab: true
+                onClicked: sidebar.navigate(index)
 
-                Behavior on color {
-                    ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
+                background: Rectangle {
+                    radius: tokens.radiusSm
+                    color: navBtn.selected
+                        ? tokens.activeNavBg
+                        : (navBtn.hovered ? tokens.hoverBg : "transparent")
+                    border.width: navBtn.activeFocus ? 2 : (navBtn.selected ? 1 : 0)
+                    border.color: navBtn.activeFocus ? tokens.focusRing : tokens.borderHover
+
+                    Rectangle {
+                        visible: navBtn.selected
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 4
+                        width: 3
+                        height: 18
+                        radius: 1.5
+                        color: tokens.accent
+                    }
                 }
 
-                // Subtle top inner highlight on active item
-                Rectangle {
-                    visible: navBtn.selected
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.topMargin: 1
-                    anchors.leftMargin: 2
-                    anchors.rightMargin: 2
-                    height: 1
-                    color: tokens.innerHighlight
-                }
-
-                // Left active indicator pill
-                Rectangle {
-                    visible: navBtn.selected
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: 4
-                    width: 3
-                    height: 16
-                    radius: 1.5
-                    color: tokens.accent
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 10
+                contentItem: RowLayout {
                     spacing: 10
 
                     NavIcon {
                         width: 15
                         height: 15
-                        name: modelData.iconName
+                        name: navBtn.modelData.iconName
                         color: navBtn.selected
                             ? tokens.accentLabel
-                            : (navMouse.containsMouse ? tokens.textPrimary : tokens.textSecondary)
+                            : (navBtn.hovered || navBtn.activeFocus ? tokens.textPrimary : tokens.textSecondary)
                     }
 
                     Label {
-                        text: modelData.label
+                        text: navBtn.modelData.label
                         color: navBtn.selected
                             ? tokens.textPrimary
-                            : (navMouse.containsMouse ? tokens.textPrimary : tokens.textSecondary)
+                            : (navBtn.hovered || navBtn.activeFocus ? tokens.textPrimary : tokens.textSecondary)
                         font.family: tokens.sansFont
-                        font.pixelSize: 13
+                        font.pixelSize: tokens.fontMd
                         font.weight: navBtn.selected ? Font.DemiBold : Font.Medium
                         Layout.fillWidth: true
-
-                        Behavior on color {
-                            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-                        }
                     }
-                }
-
-                MouseArea {
-                    id: navMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: sidebar.navigate(index)
                 }
             }
         }
 
         Item { Layout.fillHeight: true }
-
-        // Hairline footer divider
-        Rectangle {
-            Layout.fillWidth: true
-            height: 1
-            color: tokens.divider
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            Layout.leftMargin: 6
-            Layout.rightMargin: 2
-            spacing: 8
-
-            Rectangle {
-                width: 6
-                height: 6
-                radius: 3
-                color: tokens.dark ? tokens.accentLabel : tokens.textMuted
-            }
-
-            Label {
-                text: tokens.dark ? "Dark" : "Light"
-                color: tokens.textMuted
-                font.family: tokens.monoFont
-                font.pixelSize: 11
-                Layout.fillWidth: true
-            }
-
-            MinimalButton {
-                tokens: sidebar.tokens
-                text: "About"
-                variant: "ghost"
-                size: "sm"
-                onClicked: sidebar.openAbout()
-            }
-        }
     }
 }

@@ -4,7 +4,7 @@ Canvas {
     id: iconCanvas
 
     property string name: "wallpaper"
-    property color color: "#A1A1AA"
+    property color color: "#B4B4BC"
     property real strokeWidth: 1.4
 
     implicitWidth: 16
@@ -42,6 +42,24 @@ Canvas {
             ctx.lineTo(11.2, 8.9)
             ctx.lineTo(13.2, 11.5)
             ctx.stroke()
+        } else if (name === "clock") {
+            ctx.beginPath()
+            ctx.arc(8, 8, 5.6, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(8, 4.8)
+            ctx.lineTo(8, 8.2)
+            ctx.lineTo(10.5, 9.7)
+            ctx.stroke()
+        } else if (name === "login") {
+            ctx.beginPath()
+            ctx.roundedRect(2.2, 4.2, 11.6, 7.6, 2, 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(5.4, 8, 1.0, 0, Math.PI * 2)
+            ctx.arc(8.2, 8, 1.0, 0, Math.PI * 2)
+            ctx.arc(11.0, 8, 1.0, 0, Math.PI * 2)
+            ctx.fill()
         } else if (name === "appearance") {
             ctx.beginPath()
             ctx.moveTo(2.5, 4.5)
@@ -61,7 +79,6 @@ Canvas {
             ctx.arc(5.5, 11.5, 1.5, 0, Math.PI * 2)
             ctx.fill()
         } else if (name === "depth") {
-            // Layered depth planes
             ctx.beginPath()
             ctx.moveTo(8, 2.2)
             ctx.lineTo(13.8, 5.2)
@@ -69,17 +86,22 @@ Canvas {
             ctx.lineTo(2.2, 5.2)
             ctx.closePath()
             ctx.stroke()
-
             ctx.beginPath()
             ctx.moveTo(2.6, 8.3)
             ctx.lineTo(8, 11.1)
             ctx.lineTo(13.4, 8.3)
             ctx.stroke()
-
             ctx.beginPath()
             ctx.moveTo(2.6, 11.2)
             ctx.lineTo(8, 14.0)
             ctx.lineTo(13.4, 11.2)
+            ctx.stroke()
+        } else if (name === "lockscreen") {
+            ctx.beginPath()
+            ctx.roundedRect(3.2, 7.2, 9.6, 6.4, 1.6, 1.6)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(8, 6.6, 2.6, Math.PI, 0)
             ctx.stroke()
         } else if (name === "preview") {
             ctx.beginPath()
@@ -90,6 +112,22 @@ Canvas {
             ctx.lineTo(10.5, 13.5)
             ctx.moveTo(8, 11.5)
             ctx.lineTo(8, 13.5)
+            ctx.stroke()
+        } else if (name === "setup") {
+            ctx.beginPath()
+            ctx.arc(8, 8, 5.5, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(5.4, 8.2)
+            ctx.lineTo(7.3, 10.1)
+            ctx.lineTo(10.9, 6.2)
+            ctx.stroke()
+        } else if (name === "settings") {
+            ctx.beginPath()
+            ctx.arc(8, 8, 2.2, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(8, 8, 5.0, 0, Math.PI * 2)
             ctx.stroke()
         } else if (name === "folder") {
             ctx.beginPath()
@@ -105,23 +143,6 @@ Canvas {
             ctx.lineTo(2.8, 3.4)
             ctx.quadraticCurveTo(2, 3.4, 2, 4.2)
             ctx.stroke()
-        } else if (name === "file") {
-            ctx.beginPath()
-            ctx.moveTo(4, 2)
-            ctx.lineTo(9.5, 2)
-            ctx.lineTo(12.5, 5)
-            ctx.lineTo(12.5, 13.2)
-            ctx.quadraticCurveTo(12.5, 14, 11.7, 14)
-            ctx.lineTo(4, 14)
-            ctx.quadraticCurveTo(3.2, 14, 3.2, 13.2)
-            ctx.lineTo(3.2, 2.8)
-            ctx.quadraticCurveTo(3.2, 2, 4, 2)
-            ctx.stroke()
-            ctx.beginPath()
-            ctx.moveTo(9.2, 2.2)
-            ctx.lineTo(9.2, 5.3)
-            ctx.lineTo(12.3, 5.3)
-            ctx.stroke()
         } else if (name === "refresh") {
             ctx.beginPath()
             ctx.arc(8, 8, 4.8, 0.4, Math.PI * 1.75)
@@ -130,6 +151,18 @@ Canvas {
             ctx.moveTo(11.3, 3.4)
             ctx.lineTo(12.4, 5.7)
             ctx.lineTo(9.9, 5.9)
+            ctx.stroke()
+        } else if (name === "undo") {
+            ctx.beginPath()
+            ctx.moveTo(5.2, 4.2)
+            ctx.lineTo(2.8, 6.6)
+            ctx.lineTo(5.2, 9.0)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(3.2, 6.6)
+            ctx.lineTo(9.6, 6.6)
+            ctx.arc(9.6, 9.4, 2.8, -Math.PI / 2, Math.PI / 2)
+            ctx.lineTo(6.0, 12.2)
             ctx.stroke()
         } else if (name === "check") {
             ctx.beginPath()
@@ -150,8 +183,15 @@ Canvas {
             ctx.lineTo(8, 9.8)
             ctx.lineTo(11.5, 6.3)
             ctx.stroke()
+        } else if (name === "panel") {
+            ctx.beginPath()
+            ctx.roundedRect(2, 2.8, 12, 10.4, 1.8, 1.8)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(10, 2.8)
+            ctx.lineTo(10, 13.2)
+            ctx.stroke()
         } else if (name === "brand") {
-            // Minimal dual-plane DepthLock mark
             ctx.beginPath()
             ctx.roundedRect(2.2, 3.8, 8.5, 8.5, 2, 2)
             ctx.stroke()

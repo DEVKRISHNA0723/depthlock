@@ -8,14 +8,12 @@ import "../components"
 ColumnLayout {
     id: page
     required property var tokens
-    spacing: 16
+    spacing: tokens.spaceMd
 
     FolderDialog {
         id: folderDialog
         title: "Add Wallpaper Folder"
-        onAccepted: {
-            galleryModel.addFolder(selectedFolder.toString())
-        }
+        onAccepted: galleryModel.addFolder(selectedFolder.toString())
     }
 
     FileDialog {
@@ -30,156 +28,249 @@ ColumnLayout {
         }
     }
 
-    // Page header
-    RowLayout {
+    ColumnLayout {
         Layout.fillWidth: true
-        spacing: 16
+        Layout.minimumWidth: 0
+        Layout.maximumWidth: tokens.maxColumnWidth
+        Layout.alignment: Qt.AlignHCenter
+        spacing: tokens.spaceSm
 
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 4
+            Layout.minimumWidth: 0
+            spacing: tokens.spaceSm
 
-            RowLayout {
-                spacing: 10
-                Label {
-                    text: "SDDM Wallpaper"
-                    color: tokens.textPrimary
-                    font.family: tokens.sansFont
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: -0.3
-                }
-                Rectangle {
-                    implicitWidth: countLabel.implicitWidth + 14
-                    implicitHeight: 22
-                    radius: 4
-                    color: tokens.surfaceElevatedBg
-                    border.width: 1
-                    border.color: tokens.border
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 2
 
+                RowLayout {
+                    spacing: tokens.spaceSm
                     Label {
-                        id: countLabel
-                        anchors.centerIn: parent
-                        text: galleryModel.count + (galleryModel.count === 1 ? " image" : " images")
-                        color: tokens.textMuted
-                        font.family: tokens.monoFont
-                        font.pixelSize: 11
+                        text: "Wallpaper"
+                        color: tokens.textPrimary
+                        font.family: tokens.sansFont
+                        font.pixelSize: tokens.fontTitle
+                        font.weight: Font.DemiBold
                     }
+                    Rectangle {
+                        implicitWidth: countLabel.implicitWidth + 16
+                        implicitHeight: 24
+                        radius: tokens.radiusSm
+                        color: tokens.surfaceElevatedBg
+                        border.width: 1
+                        border.color: tokens.border
+
+                        Label {
+                            id: countLabel
+                            anchors.centerIn: parent
+                            text: galleryModel.count + (galleryModel.count === 1 ? " image" : " images")
+                            color: tokens.textSecondary
+                            font.family: tokens.monoFont
+                            font.pixelSize: tokens.fontXs
+                        }
+                    }
+                }
+
+                Label {
+                    text: "Pick the wallpaper shown on your SDDM login screen."
+                    color: tokens.textSecondary
+                    font.family: tokens.sansFont
+                    font.pixelSize: tokens.fontSm
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
                 }
             }
 
-            Label {
-                text: "Selected for SDDM only. Desktop Caelestia wallpaper remains independent."
-                color: tokens.textSecondary
-                font.family: tokens.sansFont
-                font.pixelSize: 12
-                elide: Text.ElideRight
-                Layout.fillWidth: true
+            RowLayout {
+                spacing: tokens.spaceXs
+
+                MinimalButton {
+                    tokens: page.tokens
+                    text: "Add Folder…"
+                    variant: "secondary"
+                    size: "sm"
+                    tooltipText: "Include another folder of images in the gallery"
+                    onClicked: folderDialog.open()
+                }
+
+                MinimalButton {
+                    tokens: page.tokens
+                    text: "Add Image…"
+                    variant: "secondary"
+                    size: "sm"
+                    tooltipText: "Pick a single image file without adding its whole folder"
+                    onClicked: fileDialog.open()
+                }
+
+                MinimalButton {
+                    tokens: page.tokens
+                    text: galleryModel.scanning ? "Scanning…" : "Refresh"
+                    variant: "secondary"
+                    size: "sm"
+                    enabled: !galleryModel.scanning
+                    onClicked: galleryModel.rescan()
+                }
             }
         }
 
         RowLayout {
-            spacing: 8
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: tokens.spaceSm
 
-            MinimalButton {
+            MinimalTextField {
+                id: searchInput
                 tokens: page.tokens
-                text: "Add Folder…"
-                variant: "secondary"
-                size: "sm"
-                onClicked: folderDialog.open()
+                Layout.fillWidth: true
+                Layout.minimumWidth: 140
+                placeholderText: "Search wallpapers…"
+                text: galleryModel.searchQuery
+                onTextEdited: galleryModel.searchQuery = text
             }
 
-            MinimalButton {
+            MinimalComboBox {
                 tokens: page.tokens
-                text: "Select File…"
-                variant: "secondary"
-                size: "sm"
-                onClicked: fileDialog.open()
+                Layout.preferredWidth: 140
+                model: ["Name (A–Z)", "Newest first"]
+                currentIndex: (typeof uiPrefs !== "undefined" ? uiPrefs.gallerySort : galleryModel.sortBy) === "date" ? 1 : 0
+                onActivated: {
+                    var nextSort = currentIndex === 1 ? "date" : "name"
+                    if (typeof uiPrefs !== "undefined")
+                        uiPrefs.gallerySort = nextSort
+                    else
+                        galleryModel.sortBy = nextSort
+                }
             }
 
-            MinimalButton {
+            MinimalCheckBox {
                 tokens: page.tokens
-                text: galleryModel.scanning ? "Scanning…" : "Refresh"
-                variant: "secondary"
-                size: "sm"
-                enabled: !galleryModel.scanning
-                onClicked: galleryModel.rescan()
+                text: "Subfolders"
+                checked: typeof uiPrefs !== "undefined" ? uiPrefs.galleryRecursive : galleryModel.recursive
+                onToggled: {
+                    if (typeof uiPrefs !== "undefined")
+                        uiPrefs.galleryRecursive = checked
+                    else
+                        galleryModel.recursive = checked
+                }
             }
         }
-    }
 
-    // Active folder chips
-    Flow {
-        Layout.fillWidth: true
-        spacing: 8
+        Flow {
+            Layout.fillWidth: true
+            spacing: tokens.spaceXs
 
-        Repeater {
-            model: galleryModel.folders
+            Repeater {
+                model: galleryModel.folders
 
-            delegate: Rectangle {
-                id: folderChip
-                required property string modelData
-                implicitWidth: chipRow.implicitWidth + 18
-                implicitHeight: 28
-                radius: tokens.radiusSm
-                color: tokens.surfaceBg
-                border.color: chipCloseMouse.containsMouse ? tokens.borderHover : tokens.border
-                border.width: 1
+                delegate: Rectangle {
+                    id: folderChip
+                    required property string modelData
+                    implicitWidth: chipRow.implicitWidth + 18
+                    implicitHeight: 28
+                    radius: tokens.radiusSm
+                    color: tokens.surfaceBg
+                    border.color: chipCloseMouse.containsMouse ? tokens.borderHover : tokens.border
+                    border.width: 1
 
-                Behavior on border.color {
-                    ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-                }
-
-                RowLayout {
-                    id: chipRow
-                    anchors.centerIn: parent
-                    spacing: 8
-
-                    NavIcon {
-                        width: 13
-                        height: 13
-                        name: "folder"
-                        color: tokens.textMuted
-                    }
-
-                    Label {
-                        text: modelData
-                        color: tokens.textSecondary
-                        font.family: tokens.monoFont
-                        font.pixelSize: 11
-                    }
-
-                    Item {
-                        visible: galleryModel.folders.length > 1
-                        width: 14
-                        height: 14
+                    RowLayout {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: tokens.spaceXs
 
                         NavIcon {
-                            anchors.centerIn: parent
-                            width: 11
-                            height: 11
-                            name: "close"
-                            color: chipCloseMouse.containsMouse ? tokens.textPrimary : tokens.textMuted
+                            width: 13
+                            height: 13
+                            name: "folder"
+                            color: tokens.textMuted
                         }
 
-                        MouseArea {
-                            id: chipCloseMouse
-                            anchors.fill: parent
+                        Label {
+                            text: modelData
+                            color: tokens.textSecondary
+                            font.family: tokens.monoFont
+                            font.pixelSize: tokens.fontXs
+                        }
+
+                        Button {
+                            visible: galleryModel.folders.length > 1
+                            implicitWidth: 18
+                            implicitHeight: 18
+                            activeFocusOnTab: true
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
+                            background: Item {}
+                            contentItem: NavIcon {
+                                anchors.centerIn: parent
+                                width: 11
+                                height: 11
+                                name: "close"
+                                color: parent.hovered || parent.activeFocus ? tokens.textPrimary : tokens.textMuted
+                            }
+                            MouseArea {
+                                id: chipCloseMouse
+                                anchors.fill: parent
+                                acceptedButtons: Qt.NoButton
+                                hoverEnabled: true
+                            }
                             onClicked: galleryModel.removeFolder(modelData)
                         }
                     }
                 }
             }
+
+            Repeater {
+                model: galleryModel.extraFiles
+
+                delegate: Rectangle {
+                    required property string modelData
+                    implicitWidth: extraRow.implicitWidth + 18
+                    implicitHeight: 28
+                    radius: tokens.radiusSm
+                    color: tokens.surfaceBg
+                    border.color: tokens.border
+                    border.width: 1
+
+                    RowLayout {
+                        id: extraRow
+                        anchors.centerIn: parent
+                        spacing: tokens.spaceXs
+
+                        Label {
+                            text: modelData.split("/").pop()
+                            color: tokens.textSecondary
+                            font.family: tokens.monoFont
+                            font.pixelSize: tokens.fontXs
+                        }
+
+                        Button {
+                            implicitWidth: 18
+                            implicitHeight: 18
+                            activeFocusOnTab: true
+                            hoverEnabled: true
+                            background: Item {}
+                            contentItem: NavIcon {
+                                anchors.centerIn: parent
+                                width: 11
+                                height: 11
+                                name: "close"
+                                color: parent.hovered || parent.activeFocus ? tokens.textPrimary : tokens.textMuted
+                            }
+                            onClicked: galleryModel.removeImageFile(modelData)
+                        }
+                    }
+                }
+            }
         }
     }
 
-    // Virtualized GridView with asynchronous 320x180 thumbnails
     SectionCard {
         tokens: page.tokens
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.minimumWidth: 0
+        Layout.maximumWidth: tokens.maxColumnWidth
+        Layout.alignment: Qt.AlignHCenter
 
         GridView {
             id: grid
@@ -187,9 +278,9 @@ ColumnLayout {
             anchors.margins: 12
             clip: true
 
-            readonly property int cols: Math.max(2, Math.floor((width + 12) / 220))
+            readonly property int cols: Math.max(2, Math.floor((width + 12) / 210))
             cellWidth: Math.floor(width / cols)
-            cellHeight: 164
+            cellHeight: 172
 
             model: galleryModel
 
@@ -198,35 +289,36 @@ ColumnLayout {
             }
 
             delegate: Item {
+                id: cardDelegate
                 width: grid.cellWidth
                 height: grid.cellHeight
 
                 readonly property bool selected: settingsModel.selectedWallpaper === model.filePath
-                readonly property bool hovered: cardMouse.containsMouse
 
-                Rectangle {
+                Button {
+                    id: cardBtn
                     anchors.fill: parent
                     anchors.margins: 6
-                    radius: tokens.radiusMd
-                    color: selected
-                        ? tokens.surfaceElevatedBg
-                        : (hovered ? tokens.hoverBg : tokens.surfaceAltBg)
-                    border.color: selected
-                        ? tokens.accent
-                        : (hovered ? tokens.borderHover : tokens.border)
-                    border.width: selected ? 1.5 : 1
+                    activeFocusOnTab: true
+                    hoverEnabled: true
+                    onClicked: settingsModel.selectedWallpaper = model.filePath
 
-                    Behavior on color {
-                        ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on border.color {
-                        ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
+                    background: Rectangle {
+                        radius: tokens.radiusMd
+                        color: cardDelegate.selected
+                            ? tokens.surfaceElevatedBg
+                            : (cardBtn.hovered ? tokens.hoverBg : tokens.surfaceAltBg)
+                        border.color: {
+                            if (cardBtn.activeFocus) return tokens.focusRing
+                            if (cardDelegate.selected) return tokens.accent
+                            if (cardBtn.hovered) return tokens.borderHover
+                            return tokens.border
+                        }
+                        border.width: cardBtn.activeFocus || cardDelegate.selected ? 2 : 1
                     }
 
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 7
-                        spacing: 7
+                    contentItem: ColumnLayout {
+                        spacing: 8
 
                         Rectangle {
                             Layout.fillWidth: true
@@ -244,31 +336,39 @@ ColumnLayout {
                                 sourceSize: Qt.size(320, 180)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
-                                cache: false
+                                cache: true
                                 smooth: true
                                 visible: status === Image.Ready
                             }
 
-                            // Subtle active checkmark badge on selected wallpaper
                             Rectangle {
-                                visible: selected
+                                visible: cardDelegate.selected
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: 6
-                                width: 20
-                                height: 20
-                                radius: 10
+                                implicitWidth: selectedRow.implicitWidth + 12
+                                implicitHeight: 22
+                                radius: 11
                                 color: tokens.accent
-                                border.width: 1
-                                border.color: Qt.rgba(1, 1, 1, 0.25)
 
-                                NavIcon {
+                                RowLayout {
+                                    id: selectedRow
                                     anchors.centerIn: parent
-                                    width: 12
-                                    height: 12
-                                    name: "check"
-                                    color: tokens.accentText
-                                    strokeWidth: 1.9
+                                    spacing: 4
+                                    NavIcon {
+                                        width: 11
+                                        height: 11
+                                        name: "check"
+                                        color: tokens.accentText
+                                        strokeWidth: 2.0
+                                    }
+                                    Label {
+                                        text: "Selected"
+                                        color: tokens.accentText
+                                        font.family: tokens.sansFont
+                                        font.pixelSize: tokens.fontXs
+                                        font.weight: Font.DemiBold
+                                    }
                                 }
                             }
 
@@ -278,7 +378,7 @@ ColumnLayout {
                                 text: "Loading…"
                                 color: tokens.textMuted
                                 font.family: tokens.monoFont
-                                font.pixelSize: 11
+                                font.pixelSize: tokens.fontXs
                             }
 
                             Label {
@@ -287,46 +387,19 @@ ColumnLayout {
                                 text: "Invalid image"
                                 color: tokens.dangerText
                                 font.family: tokens.monoFont
-                                font.pixelSize: 11
+                                font.pixelSize: tokens.fontXs
                             }
                         }
 
-                        RowLayout {
+                        Label {
+                            text: model.name
+                            color: cardDelegate.selected || cardBtn.hovered ? tokens.textPrimary : tokens.textSecondary
+                            font.family: tokens.sansFont
+                            font.pixelSize: tokens.fontMd
+                            font.weight: cardDelegate.selected ? Font.DemiBold : Font.Normal
+                            elide: Text.ElideRight
                             Layout.fillWidth: true
-                            Layout.leftMargin: 2
-                            Layout.rightMargin: 2
-                            spacing: 6
-
-                            Label {
-                                text: model.name
-                                color: selected || hovered ? tokens.textPrimary : tokens.textSecondary
-                                font.family: tokens.sansFont
-                                font.pixelSize: 12
-                                font.weight: selected ? Font.DemiBold : Font.Normal
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-
-                                Behavior on color {
-                                    ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-                                }
-                            }
-
-                            Rectangle {
-                                visible: selected
-                                width: 6
-                                height: 6
-                                radius: 3
-                                color: tokens.accent
-                            }
                         }
-                    }
-
-                    MouseArea {
-                        id: cardMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: settingsModel.selectedWallpaper = model.filePath
                     }
                 }
             }
@@ -334,23 +407,42 @@ ColumnLayout {
 
         ColumnLayout {
             anchors.centerIn: parent
+            width: Math.min(parent.width - 48, 360)
             visible: galleryModel.count === 0 && !galleryModel.scanning
-            spacing: 8
+            spacing: tokens.spaceSm
 
             NavIcon {
                 Layout.alignment: Qt.AlignHCenter
-                width: 24
-                height: 24
+                width: 28
+                height: 28
                 name: "wallpaper"
                 color: tokens.textMuted
             }
 
             Label {
                 Layout.alignment: Qt.AlignHCenter
-                text: "No supported images found. Add a folder or select a file."
-                color: tokens.textMuted
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: galleryModel.searchQuery.trim() !== ""
+                    ? "No wallpapers match \"" + galleryModel.searchQuery.trim() + "\"."
+                    : "No supported images found. Add a folder or pick an image file."
+                color: tokens.textSecondary
                 font.family: tokens.sansFont
-                font.pixelSize: 13
+                font.pixelSize: tokens.fontMd
+            }
+
+            MinimalButton {
+                Layout.alignment: Qt.AlignHCenter
+                visible: galleryModel.searchQuery.trim() !== ""
+                tokens: page.tokens
+                text: "Clear search"
+                variant: "secondary"
+                size: "sm"
+                onClicked: {
+                    searchInput.text = ""
+                    galleryModel.searchQuery = ""
+                }
             }
         }
     }
