@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
-exec /usr/bin/python3 -m depthlock_gui "$@"
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [[ -L "${SCRIPT_PATH}" ]]; do
+  LINK_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
+  SCRIPT_PATH="$(readlink "${SCRIPT_PATH}")"
+  [[ "${SCRIPT_PATH}" != /* ]] && SCRIPT_PATH="${LINK_DIR}/${SCRIPT_PATH}"
+done
+SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+if [[ -n "${DEPTHLOCK_PYTHON:-}" ]]; then
+  PYTHON_BIN="${DEPTHLOCK_PYTHON}"
+elif [[ -x "${REPO_ROOT}/.venv/bin/python3" ]]; then
+  PYTHON_BIN="${REPO_ROOT}/.venv/bin/python3"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="$(command -v python3)"
+else
+  echo "Error: python3 not found in PATH." >&2
+  exit 1
+fi
+
+if [[ -d "${REPO_ROOT}/src/depthlock_gui" ]]; then
+  export PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
+fi
+
+exec "${PYTHON_BIN}" -m depthlock_gui "$@"

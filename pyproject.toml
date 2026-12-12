@@ -15,6 +15,11 @@ dependencies = [
     "pillow>=10.0",
 ]
 
+[project.optional-dependencies]
+gui = [
+    "PyQt6>=6.6",
+]
+
 [project.scripts]
 depthlock-gen = "depthlock.cli:main"
 depthlock-watch = "depthlock.watcher:main"
@@ -22,3 +27,23 @@ depthlock-control-center = "depthlock_gui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+depthlock_gui = ["qml/*.qml", "qml/components/*.qml", "qml/pages/*.qml"]
+
+[tool.setuptools.data-files]
+"share/depthlock" = [
+    "configs/key_specs.json",
+    "configs/depthlock-watch.service",
+    "configs/depthlock-control-center.desktop",
+]
+"share/depthlock/sddm" = [
+    "sddm/Main.qml",
+    "sddm/theme.conf",
+    "sddm/metadata.desktop",
+]
+"share/depthlock/sddm/Components" = [
+    "sddm/Components/DepthClock.qml",
+    "sddm/Components/LoginDock.qml",
+    "sddm/Components/LoginDockView.qml",
+]
