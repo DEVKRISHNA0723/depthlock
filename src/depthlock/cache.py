@@ -6,8 +6,11 @@ import contextlib
 import fcntl
 import hashlib
 import os
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
+
+DEFAULT_MAX_CACHE_ENTRIES = 20
 
 
 class GenerationLockedError(RuntimeError):
@@ -106,6 +109,61 @@ def update_current_symlink(cache_root: Path, target_dir: Path) -> None:
         tmp_link.unlink()
     tmp_link.symlink_to(target_dir)
     os.replace(tmp_link, current_link)
+
+
+def get_max_cache_entries(explicit: int | None = None) -> int:
+    if explicit is not None:
+        return int(explicit)
+    env_val = os.environ.get("DEPTHLOCK_MAX_CACHE_ENTRIES")
+    if env_val:
+        return int(env_val)
+    return DEFAULT_MAX_CACHE_ENTRIES
+
+
+def touch_cache_entry(entry_dir: Path) -> None:
+    if entry_dir.is_dir():
+        try:
+            os.utime(entry_dir, None)
+        except OSError:
+            pass
+
+
+def prune_cache_entries(cache_root: Path, max_entries: int = DEFAULT_MAX_CACHE_ENTRIES) -> list[Path]:
+    if max_entries <= 0 or not cache_root.is_dir():
+        return []
+    active_dir: Path | None = None
+    current_link = cache_root / "current"
+    if current_link.exists() or current_link.is_symlink():
+        try:
+            resolved = current_link.resolve()
+            if resolved.is_dir():
+                active_dir = resolved
+        except OSError:
+            active_dir = None
+
+    candidates: list[tuple[float, Path]] = []
+    active_in_root = False
+    for child in cache_root.iterdir():
+        if child.is_symlink() or not child.is_dir():
+            continue
+        if child.name == "current" or child.name.startswith("."):
+            continue
+        try:
+            resolved_child = child.resolve()
+            if active_dir is not None and resolved_child == active_dir:
+                active_in_root = True
+                continue
+            candidates.append((child.stat().st_mtime, child))
+        except OSError:
+            continue
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    keep_other = max(0, max_entries - 1) if active_in_root else max_entries
+    removed: list[Path] = []
+    for _, old_dir in candidates[keep_other:]:
+        shutil.rmtree(old_dir, ignore_errors=True)
+        removed.append(old_dir)
+    return removed
 
 
 @contextlib.contextmanager

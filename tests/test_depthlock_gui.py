@@ -16,6 +16,8 @@ from PyQt6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PyQt6.QtQuickControls2 import QQuickStyle
 from PyQt6.QtWidgets import QApplication
 
+QQuickStyle.setStyle("Fusion")
+
 from depthlock_gui.app import create_engine
 from depthlock_gui.gallery_model import GalleryModel, scan_folders
 from depthlock_gui.processor_bridge import ProcessorBridge
@@ -123,7 +125,6 @@ class _MockTextConstants(QObject):
 class DepthlockGuiStage1Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        QQuickStyle.setStyle("Fusion")
         cls.app = QApplication.instance() or QApplication([])
 
     def test_staged_settings_dirty_apply_reset(self) -> None:
@@ -190,7 +191,6 @@ class DepthlockGuiStage1Tests(unittest.TestCase):
 class DepthlockGuiStage2SharedComponentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        QQuickStyle.setStyle("Fusion")
         cls.app = QApplication.instance() or QApplication([])
 
     def test_depth_clock_independent_of_root(self) -> None:
@@ -329,7 +329,6 @@ class DepthlockGuiStage2SharedComponentTests(unittest.TestCase):
 class DepthlockGuiStage3Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        QQuickStyle.setStyle("Fusion")
         cls.app = QApplication.instance() or QApplication([])
 
     def test_gallery_scan_filters_and_custom_sources(self) -> None:
@@ -478,7 +477,6 @@ class DepthlockGuiStage3Tests(unittest.TestCase):
 class DepthlockGuiStage4Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        QQuickStyle.setStyle("Fusion")
         cls.app = QApplication.instance() or QApplication([])
 
     def test_privileged_helper_validation_symlink_and_preservation(self) -> None:
@@ -606,7 +604,6 @@ class DepthlockGuiStage4Tests(unittest.TestCase):
 class DepthlockGuiStage5Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        QQuickStyle.setStyle("Fusion")
         cls.app = QApplication.instance() or QApplication([])
 
     def test_clock_position_persistence_reset_and_bounds(self) -> None:

@@ -14,7 +14,14 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from depthlock.cache import acquire_generation_lock, compute_cache_key, update_current_symlink
+from depthlock.cache import (
+    acquire_generation_lock,
+    compute_cache_key,
+    get_max_cache_entries,
+    prune_cache_entries,
+    touch_cache_entry,
+    update_current_symlink,
+)
 from depthlock.depth import (
     DEFAULT_FAR_THRESHOLD,
     DEFAULT_FEATHER_RADIUS,
@@ -195,11 +202,12 @@ def generate_layers(
     preview_copy_path: Path | None = None,
     diagnostics_dir: Path | None = None,
     lock_blocking: bool = True,
+    max_cache_entries: int | None = None,
 ) -> dict[str, Any]:
-    """Generate or reuse cached bg.jpg and fg.png for the given wallpaper."""
     t0 = time.perf_counter()
     if not wallpaper_path.is_file():
         raise FileNotFoundError(f"Wallpaper file does not exist: {wallpaper_path}")
+    resolved_max_entries = get_max_cache_entries(max_cache_entries)
 
     settings = (
         f"mode={mode}:near={near_threshold:.3f}:far={far_threshold:.3f}:feather={feather_radius:.2f}"
@@ -222,6 +230,8 @@ def generate_layers(
                 preview_copy_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(preview_path, preview_copy_path)
             update_current_symlink(cache_root, cache_dir)
+            touch_cache_entry(cache_dir)
+            prune_cache_entries(cache_root, max_entries=resolved_max_entries)
             elapsed = time.perf_counter() - t0
             return {
                 "cache_hit": True,
@@ -318,6 +328,8 @@ def generate_layers(
             staged_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
             _promote_staging_dir(staging_dir, cache_dir)
             update_current_symlink(cache_root, cache_dir)
+            touch_cache_entry(cache_dir)
+            prune_cache_entries(cache_root, max_entries=resolved_max_entries)
 
             if make_preview and preview_copy_path and preview_path.is_file():
                 preview_copy_path.parent.mkdir(parents=True, exist_ok=True)
