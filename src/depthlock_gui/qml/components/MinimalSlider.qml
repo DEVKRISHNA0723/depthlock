@@ -10,6 +10,11 @@ Slider {
     implicitHeight: 28
     opacity: enabled ? 1.0 : 0.45
 
+    onMoved: {
+        if (typeof perfMonitor !== "undefined" && perfMonitor.enabled)
+            perfMonitor.scheduleSliderMoveSample()
+    }
+
     background: Rectangle {
         x: slider.leftPadding
         y: slider.topPadding + slider.availableHeight / 2 - height / 2

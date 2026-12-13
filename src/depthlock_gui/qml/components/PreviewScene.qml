@@ -20,6 +20,13 @@ Rectangle {
     radius: tokens.radiusMd
     clip: true
 
+    readonly property bool _perfEnabled: typeof perfMonitor !== "undefined" && perfMonitor.enabled
+
+    function _markSceneUpdate() {
+        if (_perfEnabled)
+            perfMonitor.recordSceneUpdate()
+    }
+
     readonly property bool liveSliceActive:
         typeof liveSlicer !== "undefined" &&
         liveSlicer.active &&
@@ -102,6 +109,7 @@ Rectangle {
             cache: false
             smooth: true
             visible: status === Image.Ready
+            onSourceChanged: viewportFrame._markSceneUpdate()
         }
 
         SddmShared.DepthClock {
@@ -109,6 +117,10 @@ Rectangle {
             z: 1
             visible: settingsModel.clockVisible
             referenceHeight: virtualScreen.height
+            onXChanged: viewportFrame._markSceneUpdate()
+            onYChanged: viewportFrame._markSceneUpdate()
+            onClockScaleChanged: viewportFrame._markSceneUpdate()
+            onClockOpacityChanged: viewportFrame._markSceneUpdate()
             x: Math.max(
                 24,
                 Math.min(
@@ -150,6 +162,7 @@ Rectangle {
             enabled: false
             focus: false
             visible: viewportFrame.layersMatchSelection && status === Image.Ready && previewBg.status === Image.Ready
+            onSourceChanged: viewportFrame._markSceneUpdate()
         }
 
         Image {
@@ -168,6 +181,7 @@ Rectangle {
             enabled: false
             focus: false
             visible: viewportFrame.showMask && viewportFrame.layersMatchSelection && status === Image.Ready
+            onSourceChanged: viewportFrame._markSceneUpdate()
         }
 
         Rectangle {
@@ -224,11 +238,15 @@ Rectangle {
                 onPositionChanged: function(mouse) {
                     if (!pressed)
                         return
+                    if (viewportFrame._perfEnabled)
+                        perfMonitor.beginMoveSnapshot()
                     var pt = mapToItem(virtualScreen, mouse.x, mouse.y)
                     var newX = Math.max(24, Math.min(pt.x - grabOffsetX, virtualScreen.width - previewClock.width - 24))
                     var newY = Math.max(24, Math.min(pt.y - grabOffsetY, previewDock.y - previewClock.height - 24))
                     settingsModel.clockXRatio = (newX + previewClock.width / 2) / virtualScreen.width
                     settingsModel.clockYRatio = (newY + previewClock.height / 2) / virtualScreen.height
+                    if (viewportFrame._perfEnabled)
+                        perfMonitor.finishMove("clock_drag")
                 }
             }
         }
@@ -250,6 +268,9 @@ Rectangle {
             showSessionSelector: settingsModel.showSessionSelector
             showPowerButtons: settingsModel.showPowerButtons
             showPasswordToggle: settingsModel.showPasswordToggle
+            onDockOpacityChanged: viewportFrame._markSceneUpdate()
+            onDockRadiusChanged: viewportFrame._markSceneUpdate()
+            onYChanged: viewportFrame._markSceneUpdate()
 
             userModel: mockUsers
             initialUserIndex: 0

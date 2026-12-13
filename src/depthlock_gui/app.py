@@ -14,6 +14,7 @@ from depthlock_gui import __version__
 from depthlock_gui.gallery_model import GalleryModel
 from depthlock_gui.hyprlock_config import HyprlockSettingsModel
 from depthlock_gui.live_slicer import LiveSliceImageProvider, LiveSlicer
+from depthlock_gui.perf import PerfMonitor
 from depthlock_gui.processor_bridge import ProcessorBridge
 from depthlock_gui.sddm_apply import SddmApplyCoordinator
 from depthlock_gui.setup_checker import SetupChecker
@@ -33,6 +34,7 @@ def create_engine(
     live_slicer: LiveSlicer | None = None,
     hyprlock_model: HyprlockSettingsModel | None = None,
     setup_checker: SetupChecker | None = None,
+    perf_monitor: PerfMonitor | None = None,
 ) -> QQmlApplicationEngine:
     if gallery_model is None:
         gallery_model = GalleryModel(parent=app)
@@ -50,12 +52,17 @@ def create_engine(
         hyprlock_model = HyprlockSettingsModel(settings_model, parent=app)
     if setup_checker is None:
         setup_checker = SetupChecker(parent=app)
+    if perf_monitor is None:
+        perf_monitor = PerfMonitor(parent=app)
+
+    settings_model.set_perf_monitor(perf_monitor)
 
     provider = LiveSliceImageProvider()
     if live_slicer is None:
         live_slicer = LiveSlicer(provider=provider, cache_root=processor_bridge._cache_root, parent=app)
     else:
         live_slicer._provider = provider
+    live_slicer.set_perf_monitor(perf_monitor)
 
     def _sync_live() -> None:
         live_slicer.sync(
@@ -99,6 +106,7 @@ def create_engine(
     ctx.setContextProperty("liveSlicer", live_slicer)
     ctx.setContextProperty("hyprlockModel", hyprlock_model)
     ctx.setContextProperty("setupChecker", setup_checker)
+    ctx.setContextProperty("perfMonitor", perf_monitor)
     ctx.setContextProperty("appVersion", __version__)
 
     qml_dir = Path(__file__).resolve().parent / "qml"

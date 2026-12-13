@@ -169,6 +169,7 @@ class StagedSettingsModel(QObject):
         self._extra_files: list[str] = []
         self._status_message = "Ready"
         self._validation_errors: dict[str, str] = {}
+        self._perf_monitor: Any = None
         self._load_state_file()
         self._reconcile_sddm_theme()
         self._recompute_validation(emit_signal=False)
@@ -609,10 +610,15 @@ class StagedSettingsModel(QObject):
         if ok:
             self._update_field("featherRadius", clamped)
 
+    def set_perf_monitor(self, monitor: Any) -> None:
+        self._perf_monitor = monitor
+
     def _update_field(self, key: str, value: Any) -> None:
         if self._staged.get(key) == value:
             return
         self._staged[key] = value
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_state_write()
         self._emit_all_changed()
         self._set_status("Unsaved changes")
 

@@ -63,6 +63,10 @@ class LiveSlicer(QObject):
         self._active = False
         self._last_slice_ms = 0.0
         self._raw_key = ""
+        self._perf_monitor: object | None = None
+
+    def set_perf_monitor(self, monitor: object | None) -> None:
+        self._perf_monitor = monitor
 
     @pyqtProperty(bool, notify=sliceChanged)
     def available(self) -> bool:
@@ -174,6 +178,8 @@ class LiveSlicer(QObject):
     ) -> None:
         if not self._available or self._depth_norm is None or self._bg_img is None:
             return
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_reslice_call()
         t0 = time.perf_counter()
         scale = self._bg_img.width / max(1, self._full_width)
         scaled_feather = max(0.0, float(feather_radius) * scale)
