@@ -203,6 +203,9 @@ ScrollView {
                         helperText: "Lower values pull more midground objects in front of the clock."
                         tooltipText: "Raw nearThreshold parameter (0.000–1.000)"
                         canReset: Math.abs(settingsModel.nearThreshold - settingsModel.keySpecs.nearThreshold["default"]) > 0.0005
+                        valueText: settingsModel.nearThreshold.toFixed(3)
+                        longestValueText: "1.000"
+                        valueDimmed: !(settingsModel.depthEnabled && settingsModel.mode === "depth")
                         onResetRequested: settingsModel.resetField("nearThreshold")
 
                         MinimalSlider {
@@ -215,15 +218,6 @@ ScrollView {
                             enabled: settingsModel.depthEnabled && settingsModel.mode === "depth" && !processorBridge.running
                             onMoved: settingsModel.nearThreshold = value
                         }
-
-                        Label {
-                            text: settingsModel.nearThreshold.toFixed(3)
-                            color: settingsModel.depthEnabled && settingsModel.mode === "depth" ? tokens.textPrimary : tokens.textMuted
-                            font.family: tokens.monoFont
-                            font.pixelSize: tokens.fontXs
-                            Layout.preferredWidth: 50
-                            horizontalAlignment: Text.AlignRight
-                        }
                     }
 
                     ControlRow {
@@ -232,6 +226,9 @@ ScrollView {
                         helperText: "Depth level below which pixels stay behind the clock."
                         tooltipText: "Raw farThreshold parameter (0.000–1.000)"
                         canReset: Math.abs(settingsModel.farThreshold - settingsModel.keySpecs.farThreshold["default"]) > 0.0005
+                        valueText: settingsModel.farThreshold.toFixed(3)
+                        longestValueText: "1.000"
+                        valueDimmed: !(settingsModel.depthEnabled && settingsModel.mode === "depth")
                         onResetRequested: settingsModel.resetField("farThreshold")
 
                         MinimalSlider {
@@ -244,15 +241,6 @@ ScrollView {
                             enabled: settingsModel.depthEnabled && settingsModel.mode === "depth" && !processorBridge.running
                             onMoved: settingsModel.farThreshold = value
                         }
-
-                        Label {
-                            text: settingsModel.farThreshold.toFixed(3)
-                            color: settingsModel.depthEnabled && settingsModel.mode === "depth" ? tokens.textPrimary : tokens.textMuted
-                            font.family: tokens.monoFont
-                            font.pixelSize: tokens.fontXs
-                            Layout.preferredWidth: 50
-                            horizontalAlignment: Text.AlignRight
-                        }
                     }
 
                     ControlRow {
@@ -261,6 +249,9 @@ ScrollView {
                         helperText: "Feather blur radius around the cutout edge in pixels."
                         tooltipText: "Raw featherRadius parameter (0.0–10.0 px)"
                         canReset: Math.abs(settingsModel.featherRadius - settingsModel.keySpecs.featherRadius["default"]) > 0.005
+                        valueText: settingsModel.featherRadius.toFixed(2) + " px"
+                        longestValueText: "10.00 px"
+                        valueDimmed: !(settingsModel.depthEnabled && settingsModel.mode === "depth")
                         onResetRequested: settingsModel.resetField("featherRadius")
 
                         MinimalSlider {
@@ -272,15 +263,6 @@ ScrollView {
                             value: settingsModel.featherRadius
                             enabled: settingsModel.depthEnabled && settingsModel.mode === "depth" && !processorBridge.running
                             onMoved: settingsModel.featherRadius = value
-                        }
-
-                        Label {
-                            text: settingsModel.featherRadius.toFixed(2) + " px"
-                            color: settingsModel.depthEnabled && settingsModel.mode === "depth" ? tokens.textPrimary : tokens.textMuted
-                            font.family: tokens.monoFont
-                            font.pixelSize: tokens.fontXs
-                            Layout.preferredWidth: 54
-                            horizontalAlignment: Text.AlignRight
                         }
                     }
                 }

@@ -143,6 +143,9 @@ ScrollView {
                     label: "Clock scale"
                     helperText: "Adjust clock size relative to screen height."
                     canReset: Math.abs(settingsModel.clockScale - settingsModel.keySpecs.clockScale["default"]) > 0.01
+                    valueText: Math.round(settingsModel.clockScale * 100) + "%"
+                    longestValueText: "160%"
+                    valueDimmed: !settingsModel.clockVisible
                     onResetRequested: settingsModel.resetField("clockScale")
 
                     MinimalSlider {
@@ -155,15 +158,6 @@ ScrollView {
                         enabled: settingsModel.clockVisible
                         onMoved: settingsModel.clockScale = value
                     }
-
-                    Label {
-                        text: Math.round(settingsModel.clockScale * 100) + "%"
-                        color: settingsModel.clockVisible ? tokens.textPrimary : tokens.textMuted
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 42
-                        horizontalAlignment: Text.AlignRight
-                    }
                 }
 
                 ControlRow {
@@ -171,6 +165,9 @@ ScrollView {
                     label: "Clock opacity"
                     helperText: "Blend the clock subtly into the wallpaper."
                     canReset: Math.abs(settingsModel.clockOpacity - settingsModel.keySpecs.clockOpacity["default"]) > 0.01
+                    valueText: Math.round(settingsModel.clockOpacity * 100) + "%"
+                    longestValueText: "100%"
+                    valueDimmed: !settingsModel.clockVisible
                     onResetRequested: settingsModel.resetField("clockOpacity")
 
                     MinimalSlider {
@@ -183,15 +180,6 @@ ScrollView {
                         enabled: settingsModel.clockVisible
                         onMoved: settingsModel.clockOpacity = value
                     }
-
-                    Label {
-                        text: Math.round(settingsModel.clockOpacity * 100) + "%"
-                        color: settingsModel.clockVisible ? tokens.textPrimary : tokens.textMuted
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 42
-                        horizontalAlignment: Text.AlignRight
-                    }
                 }
 
                 ControlRow {
@@ -200,6 +188,12 @@ ScrollView {
                     helperText: "Left-to-right placement across the screen."
                     tooltipText: "Clamped safely inside screen edges (5%–95%)"
                     canReset: Math.abs(settingsModel.clockXRatio - settingsModel.keySpecs.clockXRatio["default"]) > 0.001
+                    valueText: Math.round(settingsModel.clockXRatio * 100) + "%"
+                    longestValueText: "100%"
+                    valueDimmed: !settingsModel.clockVisible
+                    secondaryActionText: "Center"
+                    secondaryActionEnabled: settingsModel.clockVisible && Math.abs(settingsModel.clockXRatio - 0.5) > 0.001
+                    onSecondaryActionRequested: settingsModel.clockXRatio = 0.5
                     onResetRequested: settingsModel.resetField("clockXRatio")
 
                     MinimalSlider {
@@ -212,24 +206,6 @@ ScrollView {
                         enabled: settingsModel.clockVisible
                         onMoved: settingsModel.clockXRatio = value
                     }
-
-                    Label {
-                        text: Math.round(settingsModel.clockXRatio * 100) + "%"
-                        color: settingsModel.clockVisible ? tokens.textPrimary : tokens.textMuted
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 42
-                        horizontalAlignment: Text.AlignRight
-                    }
-
-                    MinimalButton {
-                        tokens: page.tokens
-                        text: "Center"
-                        variant: "secondary"
-                        size: "sm"
-                        enabled: settingsModel.clockVisible && Math.abs(settingsModel.clockXRatio - 0.5) > 0.001
-                        onClicked: settingsModel.clockXRatio = 0.5
-                    }
                 }
 
                 ControlRow {
@@ -238,6 +214,9 @@ ScrollView {
                     helperText: "Top-to-bottom placement above the login dock."
                     tooltipText: "Clamped between 10% and 85% and kept above the login dock"
                     canReset: Math.abs(settingsModel.clockYRatio - settingsModel.keySpecs.clockYRatio["default"]) > 0.001
+                    valueText: Math.round(settingsModel.clockYRatio * 100) + "%"
+                    longestValueText: "100%"
+                    valueDimmed: !settingsModel.clockVisible
                     onResetRequested: settingsModel.resetField("clockYRatio")
 
                     MinimalSlider {
@@ -249,15 +228,6 @@ ScrollView {
                         value: settingsModel.clockYRatio
                         enabled: settingsModel.clockVisible
                         onMoved: settingsModel.clockYRatio = value
-                    }
-
-                    Label {
-                        text: Math.round(settingsModel.clockYRatio * 100) + "%"
-                        color: settingsModel.clockVisible ? tokens.textPrimary : tokens.textMuted
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 42
-                        horizontalAlignment: Text.AlignRight
                     }
                 }
             }

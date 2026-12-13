@@ -108,6 +108,8 @@ ScrollView {
                     label: "Dock opacity"
                     helperText: "Transparency of the tinted login dock card."
                     canReset: Math.abs(settingsModel.dockOpacity - settingsModel.keySpecs.dockOpacity["default"]) > 0.01
+                    valueText: Math.round(settingsModel.dockOpacity * 100) + "%"
+                    longestValueText: "100%"
                     onResetRequested: settingsModel.resetField("dockOpacity")
 
                     MinimalSlider {
@@ -119,15 +121,6 @@ ScrollView {
                         value: settingsModel.dockOpacity
                         onMoved: settingsModel.dockOpacity = value
                     }
-
-                    Label {
-                        text: Math.round(settingsModel.dockOpacity * 100) + "%"
-                        color: tokens.textPrimary
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 42
-                        horizontalAlignment: Text.AlignRight
-                    }
                 }
 
                 ControlRow {
@@ -135,6 +128,8 @@ ScrollView {
                     label: "Corner radius"
                     helperText: "Roundness of the login dock card corners in pixels."
                     canReset: settingsModel.dockRadius !== settingsModel.keySpecs.dockRadius["default"]
+                    valueText: settingsModel.dockRadius + " px"
+                    longestValueText: "28 px"
                     onResetRequested: settingsModel.resetField("dockRadius")
 
                     MinimalSlider {
@@ -146,15 +141,6 @@ ScrollView {
                         value: settingsModel.dockRadius
                         onMoved: settingsModel.dockRadius = Math.round(value)
                     }
-
-                    Label {
-                        text: settingsModel.dockRadius + " px"
-                        color: tokens.textPrimary
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 44
-                        horizontalAlignment: Text.AlignRight
-                    }
                 }
 
                 ControlRow {
@@ -162,6 +148,8 @@ ScrollView {
                     label: "Bottom margin"
                     helperText: "Distance between the login dock and the bottom of the screen."
                     canReset: settingsModel.dockBottomMargin !== settingsModel.keySpecs.dockBottomMargin["default"]
+                    valueText: settingsModel.dockBottomMargin + " px"
+                    longestValueText: "120 px"
                     onResetRequested: settingsModel.resetField("dockBottomMargin")
 
                     MinimalSlider {
@@ -172,15 +160,6 @@ ScrollView {
                         stepSize: 2
                         value: settingsModel.dockBottomMargin
                         onMoved: settingsModel.dockBottomMargin = Math.round(value)
-                    }
-
-                    Label {
-                        text: settingsModel.dockBottomMargin + " px"
-                        color: tokens.textPrimary
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 48
-                        horizontalAlignment: Text.AlignRight
                     }
                 }
             }

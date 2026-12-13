@@ -161,6 +161,14 @@ ScrollView {
                     label: "Cache entry limit"
                     helperText: "Maximum cached wallpaper entries kept before pruning oldest (" + processorBridge.cacheEntryCount + " currently stored)."
                     canReset: typeof uiPrefs !== "undefined" && uiPrefs.maxCacheEntries !== 20
+                    valueText: String(typeof uiPrefs !== "undefined" ? uiPrefs.maxCacheEntries : 20)
+                    longestValueText: "50"
+                    secondaryActionText: "Clear Cache"
+                    secondaryActionEnabled: !processorBridge.running && processorBridge.cacheEntryCount > 0
+                    onSecondaryActionRequested: {
+                        if (processorBridge.clearCache())
+                            page.cacheCleared()
+                    }
                     onResetRequested: {
                         if (typeof uiPrefs !== "undefined")
                             uiPrefs.maxCacheEntries = 20
@@ -176,27 +184,6 @@ ScrollView {
                         onMoved: {
                             if (typeof uiPrefs !== "undefined")
                                 uiPrefs.maxCacheEntries = Math.round(value)
-                        }
-                    }
-
-                    Label {
-                        text: String(typeof uiPrefs !== "undefined" ? uiPrefs.maxCacheEntries : 20)
-                        color: tokens.textPrimary
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 36
-                        horizontalAlignment: Text.AlignRight
-                    }
-
-                    MinimalButton {
-                        tokens: page.tokens
-                        text: "Clear Cache"
-                        variant: "secondary"
-                        size: "sm"
-                        enabled: !processorBridge.running && processorBridge.cacheEntryCount > 0
-                        onClicked: {
-                            if (processorBridge.clearCache())
-                                page.cacheCleared()
                         }
                     }
                 }

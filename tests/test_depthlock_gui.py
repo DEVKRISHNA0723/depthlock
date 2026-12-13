@@ -1694,5 +1694,152 @@ class DepthlockPerfAndDragTests(unittest.TestCase):
             self.assertGreaterEqual(perf.totals()["reslice_calls"], 1)
 
 
+class DepthlockSliderGeometryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_all_sliders_and_slots_keep_geometry_across_default_toggles(self) -> None:
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtTest import QTest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            detector = ThemeDetector()
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            state = StagedSettingsModel(state_file=t / "state.json")
+            state.restoreDefaults()
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=t / "shared")
+            hypr = HyprlockSettingsModel(
+                state,
+                hypr_json=t / "hyprlock.json",
+                watch_json=t / "watch.json",
+                include_file=t / "hypr" / "depthlock.conf",
+                main_file=t / "hypr" / "hyprlock.conf",
+            )
+
+            engine = create_engine(
+                self.app,
+                detector,
+                state,
+                gallery_model=gallery,
+                processor_bridge=bridge,
+                sddm_apply=coord,
+                ui_prefs=ui_prefs,
+                hyprlock_model=hypr,
+            )
+            win = engine.rootObjects()[0]
+            try:
+                win.setWidth(1280)
+                win.setHeight(800)
+                QTest.qWait(80)
+
+                def walk(o, out=None, seen=None):
+                    if out is None:
+                        out, seen = [], set()
+                    if id(o) in seen:
+                        return out
+                    seen.add(id(o))
+                    out.append(o)
+                    for c in o.children():
+                        walk(c, out, seen)
+                    if hasattr(o, "childItems"):
+                        for c in o.childItems():
+                            walk(c, out, seen)
+                    return out
+
+                def snapshot_page(page_idx: int):
+                    win.setProperty("currentPage", page_idx)
+                    QTest.qWait(60)
+                    objs = walk(win)
+                    if page_idx == 3:
+                        for o in objs:
+                            if "EffectPage" in o.metaObject().className():
+                                o.setProperty("advancedExpanded", True)
+                                break
+                        QTest.qWait(60)
+                        objs = walk(win)
+
+                    rows = []
+                    for o in objs:
+                        if o.objectName() == "controlColumn" and hasattr(o, "isVisible") and o.isVisible():
+                            sliders = [c for c in walk(o) if "MinimalSlider" in c.metaObject().className() and c.isVisible()]
+                            if not sliders:
+                                continue
+                            s = sliders[0]
+                            vs = [c for c in walk(o) if c.objectName() == "valueSlot"]
+                            rs = [c for c in walk(o) if c.objectName() == "resetSlot"]
+                            self.assertEqual(len(vs), 1)
+                            self.assertEqual(len(rs), 1)
+                            spt = s.mapToItem(win.contentItem(), QPointF(0, 0))
+                            cpt = o.mapToItem(win.contentItem(), QPointF(0, 0))
+                            rows.append(
+                                (
+                                    round(cpt.x(), 1),
+                                    round(spt.x(), 1),
+                                    round(s.width(), 1),
+                                    round(vs[0].width(), 1),
+                                    round(vs[0].height(), 1),
+                                    round(rs[0].width(), 1),
+                                    round(rs[0].height(), 1),
+                                )
+                            )
+                    return rows
+
+                page_cases = [
+                    (1, [
+                        ("clockScale", 1.55),
+                        ("clockOpacity", 0.35),
+                        ("clockXRatio", 0.12),
+                        ("clockYRatio", 0.80),
+                    ]),
+                    (2, [
+                        ("dockOpacity", 0.35),
+                        ("dockRadius", 4),
+                        ("dockBottomMargin", 110),
+                    ]),
+                    (3, [
+                        ("nearThreshold", 0.250),
+                        ("farThreshold", 0.120),
+                        ("featherRadius", 9.50),
+                    ]),
+                    (4, [
+                        ("clockSize", 250),
+                        ("fgSize", 2000),
+                    ]),
+                    (7, [
+                        ("maxCacheEntries", 45),
+                    ]),
+                ]
+
+                control_xs = set()
+                for page_idx, fields in page_cases:
+                    before = snapshot_page(page_idx)
+                    self.assertEqual(len(before), len(fields))
+                    for item in before:
+                        control_xs.add(item[0])
+
+                    for idx, (attr, non_default) in enumerate(fields):
+                        target = hypr if page_idx == 4 else (ui_prefs if page_idx == 7 else state)
+                        orig_val = getattr(target, attr)
+                        setattr(target, attr, non_default)
+                        QTest.qWait(40)
+                        mid = snapshot_page(page_idx)
+                        self.assertEqual(mid[idx], before[idx], f"{attr} moved when set to non-default")
+
+                        setattr(target, attr, orig_val)
+                        QTest.qWait(40)
+                        after = snapshot_page(page_idx)
+                        self.assertEqual(after[idx], before[idx], f"{attr} moved when restored to default")
+
+                self.assertEqual(len(control_xs), 1)
+            finally:
+                win.close()
+                del engine
+                self.app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

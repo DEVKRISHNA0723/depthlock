@@ -201,6 +201,9 @@ ScrollView {
                     tokens: page.tokens
                     label: "Clock size"
                     helperText: "Font size in pixels."
+                    valueText: hyprlockModel.clockSize + " px"
+                    longestValueText: "260 px"
+                    valueDimmed: hyprlockModel.syncWithSddm
                     MinimalSlider {
                         tokens: page.tokens
                         Layout.fillWidth: true
@@ -209,20 +212,15 @@ ScrollView {
                         value: hyprlockModel.clockSize
                         onMoved: hyprlockModel.clockSize = Math.round(value)
                     }
-                    Label {
-                        text: hyprlockModel.clockSize + " px"
-                        color: tokens.textPrimary
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 52
-                        horizontalAlignment: Text.AlignRight
-                    }
                 }
 
                 ControlRow {
                     tokens: page.tokens
                     label: "Foreground image size"
                     helperText: "Match the shorter edge of your Hyprland monitor (for example 1080 or 1440)."
+                    valueText: hyprlockModel.fgSize + " px"
+                    longestValueText: "2160 px"
+                    valueDimmed: hyprlockModel.syncWithSddm
                     MinimalSlider {
                         tokens: page.tokens
                         Layout.fillWidth: true
@@ -230,14 +228,6 @@ ScrollView {
                         from: 480; to: 2160; stepSize: 20
                         value: hyprlockModel.fgSize
                         onMoved: hyprlockModel.fgSize = Math.round(value)
-                    }
-                    Label {
-                        text: hyprlockModel.fgSize + " px"
-                        color: tokens.textPrimary
-                        font.family: tokens.monoFont
-                        font.pixelSize: tokens.fontXs
-                        Layout.preferredWidth: 58
-                        horizontalAlignment: Text.AlignRight
                     }
                 }
 

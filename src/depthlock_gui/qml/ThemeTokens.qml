@@ -91,6 +91,8 @@ QtObject {
     readonly property int fontTitle: 20
 
     readonly property int maxColumnWidth: 720
+    readonly property int controlColumnWidth: 388
+    readonly property int resetSlotWidth: 60
     readonly property int sidebarWidth: 204
     readonly property int footerHeight: 58
     readonly property int previewPanelWidth: 336
