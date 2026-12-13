@@ -40,21 +40,32 @@ else
 fi
 
 USER_HOME="$(getent passwd "${TARGET_USER}" | cut -d: -f6 || echo "${HOME}")"
-USER_CACHE_CURRENT="${USER_HOME}/.cache/depthlock/current"
-if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" && -f "${USER_CACHE_CURRENT}/bg.jpg" && -f "${USER_CACHE_CURRENT}/fg.png" ]]; then
-  echo "[2/4] Seeding ${SHARED_CACHE} from ${USER_CACHE_CURRENT}..."
-  sudo -u "${TARGET_USER}" PYTHONPATH="${REPO_ROOT}/src" python3 - <<PY
+USER_CACHE_CURRENT="${DEPTHLOCK_USER_CACHE_CURRENT:-${USER_HOME}/.cache/depthlock/current}"
+if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" || -n "${DEPTHLOCK_USER_CACHE_CURRENT:-}" ]]; then
+  if [[ -f "${USER_CACHE_CURRENT}/bg.jpg" && -f "${USER_CACHE_CURRENT}/fg.png" ]]; then
+    SEED_CMD=(env "PYTHONPATH=${REPO_ROOT}/src" "DEPTHLOCK_SEED_SRC=${USER_CACHE_CURRENT}" "DEPTHLOCK_SEED_DST=${SHARED_CACHE}" python3 -)
+    if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" ]]; then
+      SEED_CMD=(sudo -u "${TARGET_USER}" "${SEED_CMD[@]}")
+    fi
+    "${SEED_CMD[@]}" <<'PY'
+import os
 from pathlib import Path
-from depthlock.publisher import publish_pair_to_shared_cache
+from depthlock.publisher import is_shared_cache_ready, seed_shared_cache_from_user_cache
 
-publish_pair_to_shared_cache(
-    Path("${USER_CACHE_CURRENT}/bg.jpg"),
-    Path("${USER_CACHE_CURRENT}/fg.png"),
-    Path("${SHARED_CACHE}"),
-)
+src = Path(os.environ["DEPTHLOCK_SEED_SRC"])
+dst = Path(os.environ["DEPTHLOCK_SEED_DST"])
+if is_shared_cache_ready(dst):
+    print(f"[2/4] Preserving existing {dst}/current.")
+elif seed_shared_cache_from_user_cache(src, dst):
+    print(f"[2/4] Seeded {dst} from {src}.")
+else:
+    print(f"[2/4] Skipping user cache seed ({src} missing or empty).")
 PY
+  else
+    echo "[2/4] Skipping user cache seed (not present)."
+  fi
 else
-  echo "[2/4] Skipping user cache seed (not present or test mode)."
+  echo "[2/4] Skipping user cache seed (test mode)."
 fi
 
 echo "[3/4] Installing standalone theme to ${THEME_DST}..."

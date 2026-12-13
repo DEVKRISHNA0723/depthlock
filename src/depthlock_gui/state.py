@@ -9,6 +9,7 @@ from typing import Any
 from PyQt6.QtCore import QObject, QUrl, QVariant, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QGuiApplication
 
+from depthlock.publisher import DEFAULT_SHARED_CACHE_DIR, _sha256_file
 from depthlock_gui.gallery_model import is_supported_image
 from depthlock_gui.key_specs import (
     KEY_SPECS,
@@ -22,6 +23,7 @@ from depthlock_gui.key_specs import (
 
 DEFAULT_WALLPAPER_DIR = str((Path.home() / "Pictures" / "Wallpapers").expanduser())
 DEFAULT_SDDM_THEME_DIR = Path("/usr/share/sddm/themes/depthlock")
+DRIFT_MESSAGE = "The published SDDM wallpaper does not match the selected one. Press Apply to republish."
 
 APPEARANCE_KEYS = tuple(
     str(spec["state_key"])
@@ -102,6 +104,15 @@ def get_sddm_theme_dir(explicit: Path | None = None) -> Path | None:
     return DEFAULT_SDDM_THEME_DIR
 
 
+def get_shared_cache_dir(explicit: Path | None = None) -> Path | None:
+    if explicit is not None:
+        return explicit.expanduser().resolve()
+    env_dir = os.environ.get("DEPTHLOCK_GUI_SHARED_CACHE_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    return DEFAULT_SHARED_CACHE_DIR
+
+
 def _read_ini_general(path: Path) -> dict[str, str]:
     if not path.is_file() or path.is_symlink():
         return {}
@@ -147,11 +158,13 @@ class StagedSettingsModel(QObject):
     dirtyChanged = pyqtSignal()
     statusMessageChanged = pyqtSignal()
     validationChanged = pyqtSignal()
+    needsRepublishChanged = pyqtSignal()
 
     def __init__(
         self,
         state_file: Path | None = None,
         sddm_theme_dir: Path | None = None,
+        shared_cache_dir: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -163,16 +176,26 @@ class StagedSettingsModel(QObject):
         else:
             self._sddm_theme_dir = None
 
+        if shared_cache_dir is not None or os.environ.get("DEPTHLOCK_GUI_SHARED_CACHE_DIR"):
+            self._shared_cache_dir = get_shared_cache_dir(shared_cache_dir)
+        elif state_file is None and not os.environ.get("DEPTHLOCK_GUI_STATE_FILE"):
+            self._shared_cache_dir = get_shared_cache_dir(None)
+        else:
+            self._shared_cache_dir = None
+
         self._applied: dict[str, Any] = deepcopy(DEFAULT_SETTINGS)
         self._staged: dict[str, Any] = deepcopy(DEFAULT_SETTINGS)
         self._gallery_folders: list[str] = [DEFAULT_WALLPAPER_DIR]
         self._extra_files: list[str] = []
         self._status_message = "Ready"
         self._validation_errors: dict[str, str] = {}
+        self._needs_republish = False
+        self._drift_message = ""
         self._perf_monitor: Any = None
         self._key_specs_variant = QVariant(STATE_KEY_SPECS)
         self._load_state_file()
         self._reconcile_sddm_theme()
+        self._reconcile_shared_cache()
         self._recompute_validation(emit_signal=False)
 
     def _load_state_file(self) -> None:
@@ -235,6 +258,49 @@ class StagedSettingsModel(QObject):
             self._applied[state_key] = value
             self._staged[state_key] = value
 
+    def _reconcile_shared_cache(self) -> None:
+        if self._shared_cache_dir is None:
+            return
+        applied_wall = str(self._applied.get("selectedWallpaper", "") or "")
+        if not applied_wall:
+            return
+        current = self._shared_cache_dir / "current"
+        bg = current / "bg.jpg"
+        fg = current / "fg.png"
+        meta_file = current / "meta.json"
+        drifted = False
+        try:
+            if not (current.exists() or current.is_symlink()):
+                drifted = True
+            elif not (bg.is_file() and fg.is_file() and bg.stat().st_size > 0 and fg.stat().st_size > 0):
+                drifted = True
+            elif not meta_file.is_file():
+                drifted = True
+            else:
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                if not isinstance(meta, dict):
+                    drifted = True
+                else:
+                    if "bg_sha256" in meta and str(meta["bg_sha256"]) != _sha256_file(bg):
+                        drifted = True
+                    if "fg_sha256" in meta and str(meta["fg_sha256"]) != _sha256_file(fg):
+                        drifted = True
+                    src = meta.get("source")
+                    if not isinstance(src, str) or not src.strip():
+                        drifted = True
+                    else:
+                        resolved_src = str(Path(src).expanduser().resolve())
+                        resolved_applied = str(Path(applied_wall).expanduser().resolve())
+                        if resolved_src != resolved_applied:
+                            drifted = True
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError):
+            drifted = True
+
+        self._needs_republish = drifted
+        self._drift_message = DRIFT_MESSAGE if drifted else ""
+        if drifted:
+            self._status_message = DRIFT_MESSAGE
+
     def save_state_file(self) -> None:
         self._state_file.parent.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -283,7 +349,7 @@ class StagedSettingsModel(QObject):
         self.save_state_file()
 
     def _is_dirty(self) -> bool:
-        return self._staged != self._applied
+        return (self._staged != self._applied) or self._needs_republish
 
     def _emit_all_changed(self) -> None:
         self._recompute_validation(emit_signal=True)
@@ -293,6 +359,14 @@ class StagedSettingsModel(QObject):
     @pyqtProperty(bool, notify=dirtyChanged)
     def dirty(self) -> bool:
         return self._is_dirty()
+
+    @pyqtProperty(bool, notify=needsRepublishChanged)
+    def needsRepublish(self) -> bool:
+        return self._needs_republish
+
+    @pyqtProperty(str, notify=needsRepublishChanged)
+    def driftMessage(self) -> str:
+        return self._drift_message
 
     @pyqtProperty(str, notify=statusMessageChanged)
     def statusMessage(self) -> str:
@@ -718,7 +792,9 @@ class StagedSettingsModel(QObject):
 
     @pyqtSlot(result=bool)
     def needsWallpaperPublish(self) -> bool:
-        return any(self._staged[k] != self._applied[k] for k in WALLPAPER_DEPTH_KEYS)
+        return self._needs_republish or any(
+            self._staged[k] != self._applied[k] for k in WALLPAPER_DEPTH_KEYS
+        )
 
     @pyqtSlot(result=bool)
     def needsAppearanceWrite(self) -> bool:
@@ -740,8 +816,13 @@ class StagedSettingsModel(QObject):
     @pyqtSlot(bool, str)
     def completeApply(self, ok: bool, message: str) -> None:
         if ok:
+            was_republish = self._needs_republish
+            self._needs_republish = False
+            self._drift_message = ""
             self._applied = deepcopy(self._staged)
             self.save_state_file()
+            if was_republish:
+                self.needsRepublishChanged.emit()
             self.appliedChanged.emit()
             self.dirtyChanged.emit()
         self._set_status(message)
@@ -762,7 +843,7 @@ class StagedSettingsModel(QObject):
             return
         self._staged = deepcopy(self._applied)
         self._emit_all_changed()
-        self._set_status("Reverted staged changes")
+        self._set_status(self._drift_message if self._needs_republish else "Reverted staged changes")
 
     @pyqtSlot()
     def restoreDefaults(self) -> None:

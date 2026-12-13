@@ -655,6 +655,84 @@ class DepthlockTests(unittest.TestCase):
                 self.assertEqual(called_settings.mode, "isnet")
                 self.assertEqual((called_settings.width, called_settings.height), (1280, 720))
 
+    def test_install_sddm_preserves_existing_current_and_verifies_meta_on_seed(self) -> None:
+        import json
+        import os
+        import subprocess
+        from PIL import Image
+
+        repo_root = Path(__file__).resolve().parents[1]
+        install_sh = repo_root / "scripts" / "install-sddm.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            conf_file = t / "etc" / "sddm.conf.d" / "theme.conf"
+            conf_file.parent.mkdir(parents=True)
+            shared_cache = t / "shared_cache"
+            user_current = t / "user_cache" / "current"
+            user_current.mkdir(parents=True)
+
+            bg_user = user_current / "bg.jpg"
+            fg_user = user_current / "fg.png"
+            Image.new("RGB", (64, 36), (10, 80, 160)).save(bg_user)
+            Image.new("RGBA", (64, 36), (255, 0, 0, 128)).save(fg_user)
+
+            src_wall = t / "wall_a.jpg"
+            Image.new("RGB", (64, 36), (10, 80, 160)).save(src_wall)
+            (user_current / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "source": str(src_wall),
+                        "bg_path": str(bg_user),
+                        "fg_path": str(fg_user),
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "DEPTHLOCK_TEST_MODE": "1",
+                    "DEPTHLOCK_CONF_FILE": str(conf_file),
+                    "DEPTHLOCK_STATE_DIR": str(t / "state"),
+                    "DEPTHLOCK_THEME_DST": str(t / "themes" / "depthlock"),
+                    "DEPTHLOCK_SHARED_CACHE": str(shared_cache),
+                    "DEPTHLOCK_USER_CACHE_CURRENT": str(user_current),
+                }
+            )
+
+            subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            seeded_meta = shared_cache / "current" / "meta.json"
+            self.assertTrue(seeded_meta.is_file())
+            self.assertEqual(json.loads(seeded_meta.read_text(encoding="utf-8"))["source"], str(src_wall))
+            first_target = (shared_cache / "current").resolve()
+
+            Image.new("RGB", (64, 36), (220, 40, 20)).save(bg_user)
+            Image.new("RGBA", (64, 36), (0, 255, 0, 128)).save(fg_user)
+            subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual((shared_cache / "current").resolve(), first_target)
+            self.assertEqual(json.loads((shared_cache / "current" / "meta.json").read_text(encoding="utf-8"))["source"], str(src_wall))
+
+            shared_cache_mismatch = t / "shared_cache_mismatch"
+            other_bg = t / "other_bg.jpg"
+            Image.new("RGB", (64, 36), (99, 99, 99)).save(other_bg)
+            (user_current / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "source": str(src_wall),
+                        "bg_path": str(other_bg),
+                        "fg_path": str(fg_user),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env["DEPTHLOCK_SHARED_CACHE"] = str(shared_cache_mismatch)
+            subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertTrue((shared_cache_mismatch / "current" / "bg.jpg").is_file())
+            self.assertTrue((shared_cache_mismatch / "current" / "fg.png").is_file())
+            self.assertFalse((shared_cache_mismatch / "current" / "meta.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

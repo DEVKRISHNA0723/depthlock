@@ -132,29 +132,30 @@ class DepthlockGuiStage1Tests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_staged_settings_dirty_apply_reset(self) -> None:
-        model = StagedSettingsModel()
-        self.assertFalse(model.dirty)
-        self.assertEqual(model.changedKeys(), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            model = StagedSettingsModel(state_file=Path(tmp) / "state.json")
+            self.assertFalse(model.dirty)
+            self.assertEqual(model.changedKeys(), [])
 
-        model.fontFamily = "Inter"
-        self.assertTrue(model.dirty)
-        self.assertEqual(model.changedKeys(), ["fontFamily"])
+            model.fontFamily = "Inter"
+            self.assertTrue(model.dirty)
+            self.assertEqual(model.changedKeys(), ["fontFamily"])
 
-        model.reset()
-        self.assertFalse(model.dirty)
-        self.assertEqual(model.fontFamily, DEFAULT_SETTINGS["fontFamily"])
+            model.reset()
+            self.assertFalse(model.dirty)
+            self.assertEqual(model.fontFamily, DEFAULT_SETTINGS["fontFamily"])
 
-        model.clockYRatio = 0.45
-        model.nearThreshold = 0.08
-        self.assertTrue(model.dirty)
-        model.apply()
-        self.assertFalse(model.dirty)
-        self.assertAlmostEqual(model.clockYRatio, 0.45)
+            model.clockYRatio = 0.45
+            model.nearThreshold = 0.08
+            self.assertTrue(model.dirty)
+            model.apply()
+            self.assertFalse(model.dirty)
+            self.assertAlmostEqual(model.clockYRatio, 0.45)
 
-        model.restoreDefaults()
-        self.assertTrue(model.dirty)
-        model.apply()
-        self.assertFalse(model.dirty)
+            model.restoreDefaults()
+            self.assertTrue(model.dirty)
+            model.apply()
+            self.assertFalse(model.dirty)
 
     def test_theme_detector_live_portal_switch(self) -> None:
         detector = ThemeDetector()
@@ -167,27 +168,28 @@ class DepthlockGuiStage1Tests(unittest.TestCase):
         self.assertEqual(detector.source, "xdg-portal")
 
     def test_qml_load_navigation_and_reopen(self) -> None:
-        detector = ThemeDetector()
-        model = StagedSettingsModel()
+        with tempfile.TemporaryDirectory() as tmp:
+            detector = ThemeDetector()
+            model = StagedSettingsModel(state_file=Path(tmp) / "state.json")
 
-        for _ in range(2):
-            engine = create_engine(self.app, detector, model)
-            roots = engine.rootObjects()
-            self.assertEqual(len(roots), 1)
-            win = roots[0]
+            for _ in range(2):
+                engine = create_engine(self.app, detector, model)
+                roots = engine.rootObjects()
+                self.assertEqual(len(roots), 1)
+                win = roots[0]
 
-            for idx in range(8):
-                win.setProperty("currentPage", idx)
-                self.assertEqual(win.property("currentPage"), idx)
+                for idx in range(8):
+                    win.setProperty("currentPage", idx)
+                    self.assertEqual(win.property("currentPage"), idx)
 
-            detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(2))
-            self.app.processEvents()
-            detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(1))
-            self.app.processEvents()
+                detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(2))
+                self.app.processEvents()
+                detector._on_portal_setting_changed(APPEARANCE_NS, COLOR_SCHEME_KEY, QDBusVariant(1))
+                self.app.processEvents()
 
-            win.close()
-            self.app.processEvents()
-            del engine
+                win.close()
+                self.app.processEvents()
+                del engine
 
 
 class DepthlockGuiStage2SharedComponentTests(unittest.TestCase):
@@ -290,11 +292,12 @@ class DepthlockGuiStage2SharedComponentTests(unittest.TestCase):
         )
 
     def test_preview_page_never_invokes_sddm_actions(self) -> None:
-        detector = ThemeDetector()
-        model = StagedSettingsModel()
-        warnings: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            detector = ThemeDetector()
+            model = StagedSettingsModel(state_file=Path(tmp) / "state.json")
+            warnings: list[str] = []
 
-        engine = create_engine(self.app, detector, model)
+            engine = create_engine(self.app, detector, model)
         engine.warnings.connect(lambda w: warnings.extend([str(x.toString()) for x in w]))
 
         roots = engine.rootObjects()
@@ -2131,6 +2134,120 @@ class DepthlockLayoutAndPolishTests(unittest.TestCase):
                 win.close()
                 del engine
                 self.app.processEvents()
+
+    def test_shared_cache_drift_detection_and_apply_button_state(self) -> None:
+        import json
+        from depthlock.publisher import publish_pair_to_shared_cache
+        from depthlock_gui.gallery_model import GalleryModel
+        from depthlock_gui.hyprlock_config import HyprlockSettingsModel
+        from depthlock_gui.perf import PerfMonitor
+        from depthlock_gui.setup_checker import SetupChecker
+        from depthlock_gui.ui_prefs import UiPreferencesModel
+
+        def walk(obj: QObject):
+            yield obj
+            for ch in obj.children():
+                yield from walk(ch)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            wall_a = t / "wall_a.png"
+            wall_b = t / "wall_b.png"
+            Image.new("RGB", (64, 36), (30, 80, 140)).save(wall_a)
+            Image.new("RGB", (64, 36), (140, 60, 30)).save(wall_b)
+
+            state_file = t / "sddm-wallpaper.json"
+            state_file.write_text(
+                json.dumps({"selectedWallpaper": str(wall_a.resolve())}),
+                encoding="utf-8",
+            )
+
+            shared_dir = t / "shared"
+            bg = t / "bg.jpg"
+            fg = t / "fg.png"
+            Image.new("RGB", (64, 36), (140, 60, 30)).save(bg)
+            Image.new("RGBA", (64, 36), (0, 0, 0, 0)).save(fg)
+
+            publish_pair_to_shared_cache(
+                bg, fg, shared_dir, entry_key="entry_b", meta={"source": str(wall_b.resolve())}
+            )
+            m_drift = StagedSettingsModel(state_file=state_file, shared_cache_dir=shared_dir)
+            self.assertEqual(m_drift._applied["selectedWallpaper"], str(wall_a.resolve()))
+            self.assertTrue(m_drift.needsRepublish)
+            self.assertTrue(m_drift.dirty)
+            self.assertTrue(m_drift.needsWallpaperPublish())
+            self.assertIn("does not match", m_drift.driftMessage)
+
+            publish_pair_to_shared_cache(bg, fg, shared_dir, entry_key="entry_no_meta", meta=None)
+            m_nometa = StagedSettingsModel(state_file=state_file, shared_cache_dir=shared_dir)
+            self.assertTrue(m_nometa.needsRepublish)
+            self.assertTrue(m_nometa.dirty)
+            self.assertTrue(m_nometa.needsWallpaperPublish())
+
+            detector = ThemeDetector()
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=shared_dir)
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui_prefs.json")
+            hyprlock_model = HyprlockSettingsModel(
+                m_nometa,
+                hypr_json=t / "hyprlock.json",
+                watch_json=t / "watch.json",
+                include_file=t / "depthlock.conf",
+                main_file=t / "hyprlock.conf",
+            )
+            checker = SetupChecker(
+                model_dir=t / "models",
+                helper_bin=t / "helper",
+                key_specs_file=t / "specs.json",
+                policy_file=t / "policy",
+                sddm_theme_dir=t / "theme",
+                shared_cache_dir=shared_dir,
+                hypr_main_file=t / "hyprlock.conf",
+                hypr_include_file=t / "depthlock.conf",
+            )
+            engine = create_engine(
+                self.app,
+                detector,
+                m_nometa,
+                gallery_model=gallery,
+                processor_bridge=bridge,
+                sddm_apply=coord,
+                ui_prefs=ui_prefs,
+                hyprlock_model=hyprlock_model,
+                setup_checker=checker,
+                perf_monitor=PerfMonitor(),
+            )
+            roots = engine.rootObjects()
+            self.assertEqual(len(roots), 1)
+            win = roots[0]
+            try:
+                self.app.processEvents()
+                apply_btn = next(o for o in walk(win) if o.objectName() == "applyChangesButton")
+                drift_banner = next(o for o in walk(win) if o.objectName() == "driftNoticeBanner")
+                drift_label = next(o for o in walk(win) if o.objectName() == "driftNoticeLabel")
+                self.assertTrue(apply_btn.property("enabled"))
+                self.assertTrue(drift_banner.property("visible"))
+                self.assertEqual(drift_label.property("text"), m_nometa.driftMessage)
+
+                m_nometa.completeApply(True, "Applied")
+                self.app.processEvents()
+                self.assertFalse(m_nometa.needsRepublish)
+                self.assertFalse(m_nometa.dirty)
+                self.assertFalse(apply_btn.property("enabled"))
+                self.assertFalse(drift_banner.property("visible"))
+            finally:
+                win.close()
+                del engine
+                self.app.processEvents()
+
+            publish_pair_to_shared_cache(
+                bg, fg, shared_dir, entry_key="entry_a", meta={"source": str(wall_a.resolve())}
+            )
+            m_clean = StagedSettingsModel(state_file=state_file, shared_cache_dir=shared_dir)
+            self.assertFalse(m_clean.needsRepublish)
+            self.assertFalse(m_clean.dirty)
+            self.assertFalse(m_clean.needsWallpaperPublish())
 
 
 if __name__ == "__main__":

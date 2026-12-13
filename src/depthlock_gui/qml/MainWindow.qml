@@ -193,6 +193,50 @@ ApplicationWindow {
             }
 
             Rectangle {
+                id: driftNoticeBanner
+                objectName: "driftNoticeBanner"
+                Layout.fillWidth: true
+                visible: settingsModel.needsRepublish && !sddmApply.applying
+                implicitHeight: driftBannerRow.implicitHeight + 16
+                color: appTokens.surfaceElevatedBg
+
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: appTokens.accentBorder
+                }
+
+                RowLayout {
+                    id: driftBannerRow
+                    anchors.fill: parent
+                    anchors.leftMargin: appTokens.spaceLg
+                    anchors.rightMargin: appTokens.spaceLg
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 8
+                    spacing: appTokens.spaceSm
+
+                    Rectangle {
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: appTokens.accentLabel
+                    }
+
+                    Label {
+                        objectName: "driftNoticeLabel"
+                        text: settingsModel.driftMessage
+                        color: appTokens.textSecondary
+                        font.family: appTokens.sansFont
+                        font.pixelSize: appTokens.fontXs
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+
+            Rectangle {
                 id: missingHelperBanner
                 Layout.fillWidth: true
                 visible: sddmApply.helperMissingAlert || (!sddmApply.helperInstalled && settingsModel.needsAppearanceWrite())
@@ -281,6 +325,8 @@ ApplicationWindow {
                                 return sddmApply.status
                             if (settingsModel.hasValidationErrors)
                                 return "Fix invalid fields before applying"
+                            if (settingsModel.needsRepublish && settingsModel.changedKeys().length === 0)
+                                return settingsModel.driftMessage
                             if (settingsModel.dirty)
                                 return "Unsaved changes"
                             return "All changes saved"
@@ -321,6 +367,7 @@ ApplicationWindow {
                     }
 
                     MinimalButton {
+                        objectName: "applyChangesButton"
                         tokens: appTokens
                         text: "Apply Changes"
                         variant: "primary"
