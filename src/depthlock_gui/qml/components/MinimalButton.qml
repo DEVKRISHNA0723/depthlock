@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 Button {
     id: btn
@@ -9,11 +10,13 @@ Button {
     property string size: "md"
     property bool mono: false
     property string tooltipText: ""
+    property string iconName: ""
+    property real iconRotation: 0
 
     hoverEnabled: true
     activeFocusOnTab: true
     implicitHeight: size === "sm" ? 30 : 34
-    implicitWidth: Math.max(size === "sm" ? 56 : 72, labelItem.implicitWidth + (size === "sm" ? 22 : 28))
+    implicitWidth: Math.max(size === "sm" ? 56 : 72, contentRow.implicitWidth + (size === "sm" ? 22 : 28))
     leftPadding: size === "sm" ? 11 : 14
     rightPadding: size === "sm" ? 11 : 14
 
@@ -26,23 +29,47 @@ Button {
     ToolTip.delay: 450
     ToolTip.text: tooltipText
 
-    contentItem: Text {
-        id: labelItem
-        text: btn.text
-        font.family: btn.mono ? tokens.monoFont : tokens.sansFont
-        font.pixelSize: btn.size === "sm" ? tokens.fontXs : tokens.fontMd
-        font.weight: btn.variant === "primary" ? Font.DemiBold : Font.Medium
-        color: {
-            if (btn.variant === "primary")
-                return tokens.accentText
-            return btn.hovered || btn.activeFocus ? tokens.textPrimary : tokens.textSecondary
-        }
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
+    contentItem: Item {
+        implicitWidth: contentRow.implicitWidth
+        implicitHeight: contentRow.implicitHeight
 
-        Behavior on color {
-            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
+        RowLayout {
+            id: contentRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            NavIcon {
+                visible: btn.iconName !== ""
+                width: btn.size === "sm" ? 13 : 14
+                height: btn.size === "sm" ? 13 : 14
+                name: btn.iconName !== "" ? btn.iconName : "chevron"
+                rotation: btn.iconRotation
+                color: {
+                    if (btn.variant === "primary")
+                        return tokens.accentText
+                    return btn.hovered || btn.activeFocus ? tokens.textPrimary : tokens.textSecondary
+                }
+            }
+
+            Text {
+                id: labelItem
+                text: btn.text
+                font.family: btn.mono ? tokens.monoFont : tokens.sansFont
+                font.pixelSize: btn.size === "sm" ? tokens.fontXs : tokens.fontMd
+                font.weight: btn.variant === "primary" ? Font.DemiBold : Font.Medium
+                color: {
+                    if (btn.variant === "primary")
+                        return tokens.accentText
+                    return btn.hovered || btn.activeFocus ? tokens.textPrimary : tokens.textSecondary
+                }
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+
+                Behavior on color {
+                    ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
+                }
+            }
         }
     }
 

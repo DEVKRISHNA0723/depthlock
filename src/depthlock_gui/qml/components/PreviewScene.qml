@@ -56,8 +56,8 @@ Rectangle {
     readonly property real virtualWidth: settingsModel.outputWidth
     readonly property real virtualHeight: settingsModel.outputHeight
     readonly property real fitScale: Math.min(
-        Math.max(0.05, (width - 16) / virtualWidth),
-        Math.max(0.05, (height - 16) / virtualHeight)
+        Math.max(0.05, (width - 2) / virtualWidth),
+        Math.max(0.05, (height - 2) / virtualHeight)
     )
 
     ListModel {

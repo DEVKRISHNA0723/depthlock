@@ -154,7 +154,9 @@ ScrollView {
                 MinimalButton {
                     tokens: page.tokens
                     text: page.advancedExpanded ? "Hide advanced tuning" : "Show advanced tuning"
-                    variant: "ghost"
+                    iconName: "chevron"
+                    iconRotation: page.advancedExpanded ? 180 : 0
+                    variant: "secondary"
                     size: "sm"
                     onClicked: page.advancedExpanded = !page.advancedExpanded
                 }
@@ -384,14 +386,6 @@ ScrollView {
                         checked: page.forceRegenerate
                         enabled: settingsModel.depthEnabled && !processorBridge.running
                         onToggled: page.forceRegenerate = checked
-                    }
-
-                    MinimalCheckBox {
-                        tokens: page.tokens
-                        text: "Show mask"
-                        checked: processorBridge.showMask
-                        enabled: settingsModel.depthEnabled && ((typeof liveSlicer !== "undefined" && liveSlicer.active) || (processorBridge.hasGeneratedLayers && processorBridge.generatedMaskUrl !== ""))
-                        onToggled: processorBridge.showMask = checked
                     }
 
                     Item { Layout.fillWidth: true }

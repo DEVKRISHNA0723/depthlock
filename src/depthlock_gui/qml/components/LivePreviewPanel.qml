@@ -39,7 +39,8 @@ Rectangle {
 
             MinimalButton {
                 tokens: panel.tokens
-                text: "Expand"
+                text: "Full preview"
+                iconName: "expand"
                 variant: "ghost"
                 size: "sm"
                 tooltipText: "Open full-size Preview page"
@@ -61,43 +62,37 @@ Rectangle {
             tokens: panel.tokens
             interactive: true
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.round((width) * 9 / 16)
-            Layout.maximumHeight: 260
+            Layout.preferredHeight: Math.round(width * settingsModel.outputHeight / Math.max(1, settingsModel.outputWidth))
+            Layout.maximumHeight: 280
         }
 
-        Rectangle {
+        RowLayout {
+            id: statusRow
             Layout.fillWidth: true
-            implicitHeight: statusRow.implicitHeight + 14
-            radius: tokens.radiusSm
-            color: scene.layersMatchSelection ? tokens.accentMuted : tokens.warningBg
-            border.width: 1
-            border.color: scene.layersMatchSelection ? tokens.accentBorder : tokens.warningBorder
+            spacing: 8
 
-            RowLayout {
-                id: statusRow
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 8
+            Rectangle {
+                width: 7
+                height: 7
+                radius: 3.5
+                color: !settingsModel.depthEnabled
+                    ? tokens.textMuted
+                    : (scene.layersMatchSelection ? tokens.accentLabel : tokens.warningText)
+            }
 
-                Rectangle {
-                    width: 7
-                    height: 7
-                    radius: 3.5
-                    color: scene.layersMatchSelection ? tokens.accentLabel : tokens.warningText
-                }
-
-                Label {
-                    text: !settingsModel.depthEnabled
-                        ? "Depth disabled (flat wallpaper)"
-                        : (scene.liveSliceActive
-                            ? "Live depth preview (" + liveSlicer.lastSliceMs.toFixed(1) + " ms)"
-                            : (scene.layersMatchSelection ? "Depth layers up to date" : "Preview uses unprocessed wallpaper"))
-                    color: scene.layersMatchSelection ? tokens.accentLabel : tokens.warningText
-                    font.family: tokens.sansFont
-                    font.pixelSize: tokens.fontXs
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
+            Label {
+                text: !settingsModel.depthEnabled
+                    ? "Depth disabled (flat wallpaper)"
+                    : (scene.liveSliceActive
+                        ? "Live depth preview (" + liveSlicer.lastSliceMs.toFixed(1) + " ms)"
+                        : (scene.layersMatchSelection ? "Depth layers up to date" : "Preview uses unprocessed wallpaper"))
+                color: !settingsModel.depthEnabled
+                    ? tokens.textMuted
+                    : (scene.layersMatchSelection ? tokens.textSecondary : tokens.warningText)
+                font.family: tokens.sansFont
+                font.pixelSize: tokens.fontXs
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
             }
         }
 

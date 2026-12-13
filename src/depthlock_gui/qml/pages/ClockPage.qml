@@ -13,26 +13,34 @@ ScrollView {
     ScrollBar.vertical: MinimalScrollBar { tokens: page.tokens }
 
     property date sampleNow: new Date()
+    property date presetNow: new Date()
     Timer {
         interval: 1000
         running: true
         repeat: true
-        onTriggered: page.sampleNow = new Date()
+        onTriggered: {
+            var now = new Date()
+            page.sampleNow = now
+            if (!timeCombo.popup.visible && !dateCombo.popup.visible) {
+                if (now.getMinutes() !== page.presetNow.getMinutes() || now.getHours() !== page.presetNow.getHours())
+                    page.presetNow = now
+            }
+        }
     }
 
     readonly property var timePresets: [
-        { label: "24-hour (14:30)", fmt: "HH:mm" },
-        { label: "24-hour with seconds (14:30:05)", fmt: "HH:mm:ss" },
-        { label: "12-hour (02:30 PM)", fmt: "hh:mm AP" },
-        { label: "12-hour with seconds (02:30:05 PM)", fmt: "hh:mm:ss AP" },
-        { label: "12-hour compact (02:30)", fmt: "hh:mm" }
+        { title: "24-hour", fmt: "HH:mm" },
+        { title: "24-hour with seconds", fmt: "HH:mm:ss" },
+        { title: "12-hour", fmt: "hh:mm AP" },
+        { title: "12-hour with seconds", fmt: "hh:mm:ss AP" },
+        { title: "12-hour compact", fmt: "hh:mm" }
     ]
 
     readonly property var datePresets: [
-        { label: "Full weekday & month (Saturday, December 12)", fmt: "dddd, MMMM d" },
-        { label: "Weekday & day first (Saturday 12 December)", fmt: "dddd d MMMM" },
-        { label: "Short date (Sat Dec 12)", fmt: "ddd MMM d" },
-        { label: "Numeric ISO (2026-12-12)", fmt: "yyyy-MM-dd" }
+        { title: "Full weekday & month", fmt: "dddd, MMMM d" },
+        { title: "Weekday & day first", fmt: "dddd d MMMM" },
+        { title: "Short date", fmt: "ddd MMM d" },
+        { title: "Numeric ISO", fmt: "yyyy-MM-dd" }
     ]
 
     function findPresetIndex(presets, currentFmt) {
@@ -43,10 +51,10 @@ ScrollView {
         return presets.length
     }
 
-    function presetLabels(presets) {
+    function presetLabels(presets, refDate) {
         var out = []
         for (var i = 0; i < presets.length; i++)
-            out.push(presets[i].label)
+            out.push(presets[i].title + " (" + Qt.formatDateTime(refDate, presets[i].fmt) + ")")
         out.push("Custom…")
         return out
     }
@@ -297,9 +305,10 @@ ScrollView {
                         spacing: page.tokens.spaceXs
 
                         MinimalComboBox {
+                            id: timeCombo
                             tokens: page.tokens
                             Layout.fillWidth: true
-                            model: page.presetLabels(page.timePresets)
+                            model: page.presetLabels(page.timePresets, page.presetNow)
                             currentIndex: page.timePresetIdx
                             onActivated: {
                                 if (currentIndex < page.timePresets.length) {
@@ -341,9 +350,10 @@ ScrollView {
                         spacing: page.tokens.spaceXs
 
                         MinimalComboBox {
+                            id: dateCombo
                             tokens: page.tokens
                             Layout.fillWidth: true
-                            model: page.presetLabels(page.datePresets)
+                            model: page.presetLabels(page.datePresets, page.presetNow)
                             currentIndex: page.datePresetIdx
                             onActivated: {
                                 if (currentIndex < page.datePresets.length) {

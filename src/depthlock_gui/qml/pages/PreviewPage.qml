@@ -10,16 +10,18 @@ ColumnLayout {
     property string lastPreviewEvent: "Drag the clock to reposition it. This preview is safe and runs no SDDM or power actions."
     spacing: tokens.spaceMd
 
-    RowLayout {
+    ColumnLayout {
         Layout.fillWidth: true
-        spacing: tokens.spaceMd
+        spacing: tokens.spaceXs
 
-        ColumnLayout {
+        Flow {
             Layout.fillWidth: true
-            spacing: 4
+            spacing: tokens.spaceMd
 
             RowLayout {
                 spacing: tokens.spaceSm
+                height: 30
+
                 Label {
                     text: "Preview"
                     color: tokens.textPrimary
@@ -27,74 +29,70 @@ ColumnLayout {
                     font.pixelSize: tokens.fontTitle
                     font.weight: Font.DemiBold
                 }
-                Rectangle {
-                    implicitWidth: badgeRow.implicitWidth + 16
-                    implicitHeight: 24
-                    radius: tokens.radiusSm
-                    color: scene.layersMatchSelection ? tokens.accentMuted : tokens.warningBg
-                    border.width: 1
-                    border.color: scene.layersMatchSelection ? tokens.accentBorder : tokens.warningBorder
 
-                    RowLayout {
-                        id: badgeRow
-                        anchors.centerIn: parent
-                        spacing: 6
+                RowLayout {
+                    id: badgeRow
+                    spacing: 6
 
-                        Rectangle {
-                            width: 7
-                            height: 7
-                            radius: 3.5
-                            color: scene.layersMatchSelection ? tokens.accentLabel : tokens.warningText
-                        }
+                    Rectangle {
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: !settingsModel.depthEnabled
+                            ? tokens.textMuted
+                            : (scene.layersMatchSelection ? tokens.accentLabel : tokens.warningText)
+                    }
 
-                        Label {
-                            text: !settingsModel.depthEnabled
-                                ? "Depth disabled"
-                                : (scene.layersMatchSelection ? "Generated depth layers" : "Unprocessed fallback preview")
-                            color: scene.layersMatchSelection ? tokens.accentLabel : tokens.warningText
-                            font.family: tokens.monoFont
-                            font.pixelSize: tokens.fontXs
-                            font.weight: Font.Medium
-                        }
+                    Label {
+                        text: !settingsModel.depthEnabled
+                            ? "Depth disabled"
+                            : (scene.layersMatchSelection ? "Generated depth layers" : "Unprocessed fallback preview")
+                        color: !settingsModel.depthEnabled
+                            ? tokens.textMuted
+                            : (scene.layersMatchSelection ? tokens.textSecondary : tokens.warningText)
+                        font.family: tokens.monoFont
+                        font.pixelSize: tokens.fontXs
+                        font.weight: Font.Medium
                     }
                 }
             }
 
-            Label {
-                text: page.lastPreviewEvent
-                color: tokens.textSecondary
-                font.family: tokens.sansFont
-                font.pixelSize: tokens.fontSm
-                elide: Text.ElideRight
-                Layout.fillWidth: true
+            RowLayout {
+                spacing: tokens.spaceSm
+                height: 30
+
+                MinimalCheckBox {
+                    id: maskToggle
+                    tokens: page.tokens
+                    text: "Show mask"
+                    checked: processorBridge.showMask
+                    enabled: settingsModel.depthEnabled && scene.layersMatchSelection && (scene.liveSliceActive || processorBridge.generatedMaskUrl !== "")
+                    onToggled: processorBridge.showMask = checked
+                }
+
+                MinimalCheckBox {
+                    id: capsLockToggle
+                    tokens: page.tokens
+                    text: "Mock Caps Lock"
+                    checked: false
+                }
+
+                MinimalCheckBox {
+                    id: loginErrorToggle
+                    tokens: page.tokens
+                    text: "Mock Login Error"
+                    checked: false
+                }
             }
         }
 
-        RowLayout {
-            spacing: tokens.spaceSm
-
-            MinimalCheckBox {
-                id: maskToggle
-                tokens: page.tokens
-                text: "Show mask"
-                checked: processorBridge.showMask
-                enabled: settingsModel.depthEnabled && scene.layersMatchSelection && (scene.liveSliceActive || processorBridge.generatedMaskUrl !== "")
-                onToggled: processorBridge.showMask = checked
-            }
-
-            MinimalCheckBox {
-                id: capsLockToggle
-                tokens: page.tokens
-                text: "Mock Caps Lock"
-                checked: false
-            }
-
-            MinimalCheckBox {
-                id: loginErrorToggle
-                tokens: page.tokens
-                text: "Mock Login Error"
-                checked: false
-            }
+        Label {
+            text: page.lastPreviewEvent
+            color: tokens.textSecondary
+            font.family: tokens.sansFont
+            font.pixelSize: tokens.fontSm
+            elide: Text.ElideRight
+            Layout.fillWidth: true
         }
     }
 

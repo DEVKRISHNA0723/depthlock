@@ -1966,5 +1966,172 @@ class DepthlockSliderGeometryTests(unittest.TestCase):
                 self.app.processEvents()
 
 
+class DepthlockLayoutAndPolishTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_layout_alignment_live_presets_preview_toggle_and_overflow(self) -> None:
+        from datetime import datetime
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtTest import QTest
+        from depthlock_gui.ui_prefs import DEFAULT_UI_PREFS
+
+        self.assertEqual(DEFAULT_UI_PREFS["windowWidth"], 1240)
+        self.assertEqual(DEFAULT_UI_PREFS["windowHeight"], 740)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            detector = ThemeDetector()
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            state = StagedSettingsModel(state_file=t / "state.json")
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=t / "shared")
+            warnings: list[str] = []
+
+            engine = create_engine(
+                self.app,
+                detector,
+                state,
+                gallery_model=gallery,
+                processor_bridge=bridge,
+                sddm_apply=coord,
+                ui_prefs=ui_prefs,
+            )
+            engine.warnings.connect(lambda w: warnings.extend([x.toString() for x in w]))
+            win = engine.rootObjects()[0]
+            try:
+                def walk(o, out=None, seen=None):
+                    if out is None:
+                        out, seen = [], set()
+                    if id(o) in seen:
+                        return out
+                    seen.add(id(o))
+                    out.append(o)
+                    for c in o.children():
+                        walk(c, out, seen)
+                    if hasattr(o, "childItems"):
+                        for c in o.childItems():
+                            walk(c, out, seen)
+                    return out
+
+                win.setWidth(1440)
+                win.setHeight(900)
+                win.setProperty("currentPage", 0)
+                QTest.qWait(60)
+                wall_x = None
+                for o in walk(win):
+                    if "SectionCard" in o.metaObject().className() and o.isVisible():
+                        wall_x = o.mapToItem(win.contentItem(), QPointF(0, 0)).x()
+                        break
+                grid = next(o for o in walk(win) if "GridView" in o.metaObject().className() and o.isVisible())
+                self.assertGreaterEqual(int(grid.property("rightMargin")), 12)
+                self.assertLessEqual(
+                    int(grid.property("cols")) * int(grid.property("cellWidth")),
+                    int(grid.width()) - int(grid.property("rightMargin")),
+                )
+
+                win.setProperty("currentPage", 1)
+                QTest.qWait(60)
+                clk_x = None
+                for o in walk(win):
+                    if "SectionCard" in o.metaObject().className() and o.isVisible():
+                        clk_x = o.mapToItem(win.contentItem(), QPointF(0, 0)).x()
+                        break
+                self.assertIsNotNone(wall_x)
+                self.assertIsNotNone(clk_x)
+                self.assertAlmostEqual(wall_x, clk_x, delta=1.0)
+
+                today_iso = datetime.now().strftime("%Y-%m-%d")
+                date_combo = next(
+                    o for o in walk(win)
+                    if "MinimalComboBox" in o.metaObject().className()
+                    and o.isVisible()
+                    and isinstance(o.property("model"), list)
+                    and any("Numeric ISO" in str(item) for item in o.property("model"))
+                )
+                self.assertTrue(any(today_iso in str(item) for item in date_combo.property("model")))
+                self.assertFalse(any("Saturday, December 12" in str(item) for item in date_combo.property("model")))
+
+                win.setWidth(1150)
+                QTest.qWait(40)
+                self.assertEqual(win.property("currentPreviewPanelWidth"), 336)
+                win.setWidth(1280)
+                QTest.qWait(40)
+                self.assertEqual(win.property("currentPreviewPanelWidth"), 370)
+
+                buttons = [o for o in walk(win) if "MinimalButton" in o.metaObject().className() and o.isVisible()]
+                self.assertFalse(any(b.property("text") == "Hide Preview" for b in buttons))
+                self.assertTrue(any(b.property("text") == "Full preview" for b in buttons))
+                hide_btn = next(b for b in buttons if b.property("text") == "Hide")
+                hide_btn.clicked.emit()
+                QTest.qWait(40)
+                self.assertFalse(win.property("showSidePreview"))
+                buttons = [o for o in walk(win) if "MinimalButton" in o.metaObject().className() and o.isVisible()]
+                show_btn = next(b for b in buttons if b.property("text") == "Show preview")
+                show_btn.clicked.emit()
+                QTest.qWait(40)
+                self.assertTrue(win.property("showSidePreview"))
+
+                win.setProperty("currentPage", 3)
+                QTest.qWait(40)
+                effect_checks = [
+                    o for o in walk(win)
+                    if "MinimalCheckBox" in o.metaObject().className()
+                    and o.isVisible()
+                    and o.mapToItem(win.contentItem(), QPointF(0, 0)).x() < 900
+                ]
+                self.assertFalse(any(c.property("text") == "Show mask" for c in effect_checks))
+
+                full_btn = next(
+                    b for b in walk(win)
+                    if "MinimalButton" in b.metaObject().className()
+                    and b.isVisible()
+                    and b.property("text") == "Full preview"
+                )
+                full_btn.clicked.emit()
+                QTest.qWait(40)
+                self.assertEqual(win.property("currentPage"), win.property("previewPageIndex"))
+
+                bridge.showMask = True
+                QTest.qWait(20)
+                mask_cb = next(
+                    o for o in walk(win)
+                    if "MinimalCheckBox" in o.metaObject().className()
+                    and o.isVisible()
+                    and o.property("text") == "Show mask"
+                )
+                self.assertTrue(mask_cb.property("checked"))
+                bridge.showMask = False
+                QTest.qWait(20)
+                self.assertFalse(mask_cb.property("checked"))
+
+                win.setWidth(900)
+                win.setHeight(600)
+                win.setProperty("currentPage", 5)
+                QTest.qWait(50)
+                for o in walk(win):
+                    cn = o.metaObject().className()
+                    if ("PreviewPage" in cn or "MinimalCheckBox" in cn) and hasattr(o, "isVisible") and o.isVisible():
+                        pt = o.mapToItem(win.contentItem(), QPointF(0, 0))
+                        self.assertLessEqual(pt.x() + o.width(), 900.1)
+
+                for mode in ("dark", "light"):
+                    ui_prefs.themeMode = mode
+                    for w, h in [(900, 600), (1280, 800)]:
+                        win.setWidth(w)
+                        win.setHeight(h)
+                        for p in range(8):
+                            win.setProperty("currentPage", p)
+                            QTest.qWait(30)
+
+                self.assertEqual(warnings, [])
+            finally:
+                win.close()
+                del engine
+                self.app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

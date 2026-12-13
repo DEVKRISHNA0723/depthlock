@@ -23,14 +23,19 @@ ApplicationWindow {
     readonly property int previewPageIndex: 5
     property int currentPage: 0
     readonly property bool isPreviewPage: currentPage === previewPageIndex
-    readonly property bool showSidePreview: !isPreviewPage &&
-        width >= appTokens.previewAutoHideWidth &&
+    readonly property bool canShowSidePreview: !isPreviewPage && width >= appTokens.previewAutoHideWidth
+    readonly property bool showSidePreview: canShowSidePreview &&
         (typeof uiPrefs === "undefined" || uiPrefs.previewPanelVisible)
+    readonly property int currentPreviewPanelWidth: width >= appTokens.previewWideThreshold
+        ? appTokens.previewPanelWideWidth
+        : appTokens.previewPanelWidth
 
     Component.onCompleted: {
         if (typeof uiPrefs !== "undefined") {
-            width = Math.max(appTokens.windowMinWidth, uiPrefs.windowWidth)
-            height = Math.max(appTokens.windowMinHeight, uiPrefs.windowHeight)
+            var availW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : appTokens.windowDefaultWidth
+            var availH = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight : appTokens.windowDefaultHeight
+            width = Math.max(appTokens.windowMinWidth, Math.min(uiPrefs.windowWidth, availW))
+            height = Math.max(appTokens.windowMinHeight, Math.min(uiPrefs.windowHeight, availH))
             currentPage = Math.max(0, Math.min(7, uiPrefs.lastPage))
         }
         _ready = true
@@ -106,31 +111,63 @@ ApplicationWindow {
                 Layout.minimumWidth: 0
                 spacing: 0
 
-                StackLayout {
-                    id: pageStack
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    Layout.leftMargin: appTokens.spaceLg
-                    Layout.rightMargin: appTokens.spaceLg
-                    Layout.topMargin: appTokens.spaceLg
-                    Layout.bottomMargin: appTokens.spaceMd
-                    currentIndex: win.currentPage
+                    spacing: 0
 
-                    WallpaperPage { tokens: appTokens }
-                    ClockPage { tokens: appTokens }
-                    LoginScreenPage { tokens: appTokens }
-                    EffectPage { tokens: appTokens }
-                    LockScreenPage { tokens: appTokens }
-                    PreviewPage { tokens: appTokens }
-                    SetupPage {
-                        tokens: appTokens
-                        onCopiedCommand: toastBanner.show("Copied command to clipboard", "info")
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: appTokens.spaceLg
+                        Layout.rightMargin: appTokens.spaceLg
+                        Layout.topMargin: appTokens.spaceMd
+                        visible: win.canShowSidePreview && !win.showSidePreview
+                        spacing: 0
+
+                        Item { Layout.fillWidth: true }
+
+                        MinimalButton {
+                            id: showPreviewBtn
+                            tokens: appTokens
+                            text: "Show preview"
+                            iconName: "panel"
+                            variant: "secondary"
+                            size: "sm"
+                            tooltipText: "Open side live preview panel"
+                            onClicked: {
+                                if (typeof uiPrefs !== "undefined")
+                                    uiPrefs.previewPanelVisible = true
+                            }
+                        }
                     }
-                    SettingsPage {
-                        tokens: appTokens
-                        onCacheCleared: toastBanner.show("Cleared SDDM preview cache", "info")
-                        onPrefsReset: toastBanner.show("Reset UI preferences to defaults", "info")
+
+                    StackLayout {
+                        id: pageStack
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        Layout.leftMargin: appTokens.spaceLg
+                        Layout.rightMargin: appTokens.spaceLg
+                        Layout.topMargin: (win.canShowSidePreview && !win.showSidePreview) ? appTokens.spaceSm : appTokens.spaceLg
+                        Layout.bottomMargin: appTokens.spaceMd
+                        currentIndex: win.currentPage
+
+                        WallpaperPage { tokens: appTokens }
+                        ClockPage { tokens: appTokens }
+                        LoginScreenPage { tokens: appTokens }
+                        EffectPage { tokens: appTokens }
+                        LockScreenPage { tokens: appTokens }
+                        PreviewPage { tokens: appTokens }
+                        SetupPage {
+                            tokens: appTokens
+                            onCopiedCommand: toastBanner.show("Copied command to clipboard", "info")
+                        }
+                        SettingsPage {
+                            tokens: appTokens
+                            onCacheCleared: toastBanner.show("Cleared SDDM preview cache", "info")
+                            onPrefsReset: toastBanner.show("Reset UI preferences to defaults", "info")
+                        }
                     }
                 }
 
@@ -139,9 +176,9 @@ ApplicationWindow {
                     active: win.showSidePreview
                     visible: active
                     Layout.fillHeight: true
-                    Layout.preferredWidth: appTokens.previewPanelWidth
-                    Layout.minimumWidth: appTokens.previewPanelWidth
-                    Layout.maximumWidth: appTokens.previewPanelWidth
+                    Layout.preferredWidth: win.currentPreviewPanelWidth
+                    Layout.minimumWidth: win.currentPreviewPanelWidth
+                    Layout.maximumWidth: win.currentPreviewPanelWidth
                     sourceComponent: Component {
                         LivePreviewPanel {
                             tokens: appTokens
@@ -260,18 +297,6 @@ ApplicationWindow {
                         font.weight: settingsModel.dirty || sddmApply.applying ? Font.Medium : Font.Normal
                         elide: Text.ElideRight
                         Layout.fillWidth: true
-                    }
-
-                    MinimalButton {
-                        tokens: appTokens
-                        text: (typeof uiPrefs !== "undefined" && uiPrefs.previewPanelVisible) ? "Hide Preview" : "Show Preview"
-                        variant: "ghost"
-                        size: "sm"
-                        visible: !win.isPreviewPage && win.width >= appTokens.previewAutoHideWidth
-                        onClicked: {
-                            if (typeof uiPrefs !== "undefined")
-                                uiPrefs.previewPanelVisible = !uiPrefs.previewPanelVisible
-                        }
                     }
 
                     MinimalButton {

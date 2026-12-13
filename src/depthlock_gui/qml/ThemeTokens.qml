@@ -96,6 +96,8 @@ QtObject {
     readonly property int sidebarWidth: 204
     readonly property int footerHeight: 58
     readonly property int previewPanelWidth: 336
+    readonly property int previewPanelWideWidth: 370
+    readonly property int previewWideThreshold: 1220
     readonly property int previewAutoHideWidth: 1120
     readonly property int windowDefaultWidth: 1240
     readonly property int windowDefaultHeight: 740

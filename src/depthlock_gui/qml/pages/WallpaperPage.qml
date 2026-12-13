@@ -5,10 +5,9 @@ import QtQuick.Layouts
 
 import "../components"
 
-ColumnLayout {
+Item {
     id: page
     required property var tokens
-    spacing: tokens.spaceMd
 
     FolderDialog {
         id: folderDialog
@@ -29,11 +28,17 @@ ColumnLayout {
     }
 
     ColumnLayout {
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        Layout.maximumWidth: tokens.maxColumnWidth
-        Layout.alignment: Qt.AlignHCenter
-        spacing: tokens.spaceSm
+        id: centerColumn
+        width: Math.min(parent.width, tokens.maxColumnWidth)
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: tokens.spaceMd
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: tokens.spaceSm
 
         RowLayout {
             Layout.fillWidth: true
@@ -264,23 +269,23 @@ ColumnLayout {
         }
     }
 
-    SectionCard {
-        tokens: page.tokens
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.minimumWidth: 0
-        Layout.maximumWidth: tokens.maxColumnWidth
-        Layout.alignment: Qt.AlignHCenter
+        SectionCard {
+            tokens: page.tokens
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumWidth: 0
 
-        GridView {
-            id: grid
-            anchors.fill: parent
-            anchors.margins: 12
-            clip: true
+            GridView {
+                id: grid
+                anchors.fill: parent
+                anchors.margins: 12
+                rightMargin: 12
+                clip: true
 
-            readonly property int cols: Math.max(2, Math.floor((width + 12) / 210))
-            cellWidth: Math.floor(width / cols)
-            cellHeight: 172
+                readonly property int gridAreaWidth: Math.max(200, width - rightMargin)
+                readonly property int cols: Math.max(2, Math.floor((gridAreaWidth + 12) / 210))
+                cellWidth: Math.floor(gridAreaWidth / cols)
+                cellHeight: 172
 
             model: galleryModel
 
@@ -445,5 +450,6 @@ ColumnLayout {
                 }
             }
         }
+    }
     }
 }

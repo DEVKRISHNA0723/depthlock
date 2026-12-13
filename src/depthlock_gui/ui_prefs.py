@@ -9,8 +9,8 @@ from typing import Any
 from PyQt6.QtCore import QObject, pyqtProperty, pyqtSignal, pyqtSlot
 
 DEFAULT_UI_PREFS: dict[str, Any] = {
-    "windowWidth": 1040,
-    "windowHeight": 680,
+    "windowWidth": 1240,
+    "windowHeight": 740,
     "lastPage": 0,
     "themeMode": "system",
     "gallerySort": "name",
