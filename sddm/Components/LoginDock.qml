@@ -16,6 +16,7 @@ Item {
     property bool showPasswordToggle: true
     property real containerWidth: typeof root !== "undefined" && root && root.width ? root.width : 1920
     property bool loginFailed: false
+    property bool loginSucceeded: false
     readonly property var sddmUserModel: typeof userModel !== "undefined" ? userModel : null
     readonly property var sddmSessionModel: typeof sessionModel !== "undefined" ? sessionModel : null
 
@@ -27,8 +28,10 @@ Item {
         target: sddm
         function onLoginSucceeded() {
             dockRoot.loginFailed = false
+            dockRoot.loginSucceeded = true
         }
         function onLoginFailed() {
+            dockRoot.loginSucceeded = false
             dockRoot.loginFailed = true
             view.selectAllPassword()
             view.focusPassword()
@@ -77,6 +80,7 @@ Item {
         canSuspend: sddm.canSuspend
         capsLockOn: typeof keyboard !== "undefined" && keyboard.capsLock
         loginFailed: dockRoot.loginFailed
+        dismissed: dockRoot.loginSucceeded
 
         onPasswordEdited: {
             if (dockRoot.loginFailed) {
@@ -86,6 +90,7 @@ Item {
 
         onLoginRequested: function(username, password, sessionIndex) {
             dockRoot.loginFailed = false
+            dockRoot.loginSucceeded = false
             sddm.login(username, password, sessionIndex)
         }
         onPowerOffRequested: sddm.powerOff()

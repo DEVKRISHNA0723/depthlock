@@ -40,6 +40,25 @@ Item {
     property bool capsLockOn: false
     property bool loginFailed: false
     property bool showPassword: false
+    property bool dismissed: false
+    property real slideOffset: dismissed ? (height + 80) : 0
+
+    enabled: !dismissed
+    opacity: dismissed ? 0.0 : 1.0
+
+    Behavior on slideOffset {
+        NumberAnimation {
+            duration: 200
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    Behavior on opacity {
+        NumberAnimation {
+            duration: 180
+            easing.type: Easing.OutCubic
+        }
+    }
 
     // Pure signals — host decides whether to execute real SDDM actions or mock preview
     signal loginRequested(string username, string password, int sessionIndex)
@@ -78,6 +97,9 @@ Item {
         id: dockColumn
         anchors.fill: parent
         spacing: 10
+        transform: Translate {
+            y: dockView.slideOffset
+        }
 
         // Status / error banner above the dock
         Label {
