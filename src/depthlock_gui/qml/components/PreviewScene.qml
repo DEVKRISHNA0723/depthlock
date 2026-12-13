@@ -11,6 +11,9 @@ Rectangle {
     property bool capsLockOn: false
     property bool loginFailed: false
     property bool showMask: typeof processorBridge !== "undefined" ? processorBridge.showMask : false
+    property bool draggingClock: false
+    property real dragClockX: 0
+    property real dragClockY: 0
     signal previewEvent(string message)
     signal loginErrorCleared()
 
@@ -121,20 +124,24 @@ Rectangle {
             onYChanged: viewportFrame._markSceneUpdate()
             onClockScaleChanged: viewportFrame._markSceneUpdate()
             onClockOpacityChanged: viewportFrame._markSceneUpdate()
-            x: Math.max(
-                24,
-                Math.min(
-                    Math.round(virtualScreen.width * settingsModel.clockXRatio - width / 2),
-                    virtualScreen.width - width - 24
+            x: viewportFrame.draggingClock
+                ? viewportFrame.dragClockX
+                : Math.max(
+                    24,
+                    Math.min(
+                        Math.round(virtualScreen.width * settingsModel.clockXRatio - width / 2),
+                        virtualScreen.width - width - 24
+                    )
                 )
-            )
-            y: Math.max(
-                24,
-                Math.min(
-                    Math.round(virtualScreen.height * settingsModel.clockYRatio - height / 2),
-                    previewDock.y - height - 24
+            y: viewportFrame.draggingClock
+                ? viewportFrame.dragClockY
+                : Math.max(
+                    24,
+                    Math.min(
+                        Math.round(virtualScreen.height * settingsModel.clockYRatio - height / 2),
+                        previewDock.y - height - 24
+                    )
                 )
-            )
             fontFamily: settingsModel.fontFamily
             timeFormat: settingsModel.timeFormat
             dateFormat: settingsModel.dateFormat
@@ -212,7 +219,10 @@ Rectangle {
                 Label {
                     id: coordReadout
                     anchors.centerIn: parent
-                    text: Math.round(settingsModel.clockXRatio * 100) + "%, " + Math.round(settingsModel.clockYRatio * 100) + "%"
+                    text: viewportFrame.draggingClock
+                        ? (Math.round(((previewClock.x + previewClock.width / 2) / virtualScreen.width) * 100) + "%, " +
+                           Math.round(((previewClock.y + previewClock.height / 2) / virtualScreen.height) * 100) + "%")
+                        : (Math.round(settingsModel.clockXRatio * 100) + "%, " + Math.round(settingsModel.clockYRatio * 100) + "%")
                     color: "#F4F4F5"
                     font.family: tokens.monoFont
                     font.pixelSize: 20
@@ -233,6 +243,9 @@ Rectangle {
                     var pt = mapToItem(virtualScreen, mouse.x, mouse.y)
                     grabOffsetX = pt.x - previewClock.x
                     grabOffsetY = pt.y - previewClock.y
+                    viewportFrame.dragClockX = previewClock.x
+                    viewportFrame.dragClockY = previewClock.y
+                    viewportFrame.draggingClock = true
                 }
 
                 onPositionChanged: function(mouse) {
@@ -243,10 +256,23 @@ Rectangle {
                     var pt = mapToItem(virtualScreen, mouse.x, mouse.y)
                     var newX = Math.max(24, Math.min(pt.x - grabOffsetX, virtualScreen.width - previewClock.width - 24))
                     var newY = Math.max(24, Math.min(pt.y - grabOffsetY, previewDock.y - previewClock.height - 24))
-                    settingsModel.clockXRatio = (newX + previewClock.width / 2) / virtualScreen.width
-                    settingsModel.clockYRatio = (newY + previewClock.height / 2) / virtualScreen.height
+                    viewportFrame.dragClockX = newX
+                    viewportFrame.dragClockY = newY
                     if (viewportFrame._perfEnabled)
                         perfMonitor.finishMove("clock_drag")
+                }
+
+                onReleased: function(_mouse) {
+                    if (!viewportFrame.draggingClock)
+                        return
+                    var xRatio = (viewportFrame.dragClockX + previewClock.width / 2) / virtualScreen.width
+                    var yRatio = (viewportFrame.dragClockY + previewClock.height / 2) / virtualScreen.height
+                    settingsModel.setClockPosition(xRatio, yRatio)
+                    viewportFrame.draggingClock = false
+                }
+
+                onCanceled: {
+                    viewportFrame.draggingClock = false
                 }
             }
         }

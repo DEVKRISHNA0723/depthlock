@@ -1502,5 +1502,197 @@ class DepthlockPhase6SetupTests(unittest.TestCase):
                 self.app.processEvents()
 
 
+class DepthlockPerfAndDragTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_clock_drag_200_moves_zero_reslice_single_commit_and_bounded_time(self) -> None:
+        import numpy as np
+        from PyQt6.QtCore import QPoint, QPointF
+        from PyQt6.QtTest import QTest
+        from depthlock.cache import compute_raw_depth_key, get_default_model_path
+        from depthlock_gui.perf import PerfMonitor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            wall = t / "wall.png"
+            Image.new("RGB", (1920, 1080), (40, 80, 120)).save(wall)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            try:
+                model_name = get_default_model_path(mode="depth").name
+            except Exception:
+                model_name = "depth-anything-v2-small.onnx"
+            raw_key = compute_raw_depth_key(wall, 1920, 1080, model_name)
+            raw_dir = bridge._cache_root / ".raw_depth" / raw_key
+            raw_dir.mkdir(parents=True, exist_ok=True)
+            depth = np.linspace(0.0, 1.0, 640 * 360, dtype=np.float32).reshape(360, 640)
+            np.save(raw_dir / "depth_preview.npy", depth)
+            Image.new("RGB", (640, 360), (40, 80, 120)).save(raw_dir / "bg_preview.jpg")
+
+            detector = ThemeDetector()
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            state = StagedSettingsModel(state_file=t / "state.json")
+            state.selectedWallpaper = str(wall)
+            gallery = GalleryModel(default_dir=t)
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=t / "shared")
+
+            orig_perf = os.environ.get("DEPTHLOCK_PERF")
+            os.environ["DEPTHLOCK_PERF"] = "1"
+            try:
+                perf = PerfMonitor()
+            finally:
+                if orig_perf is None:
+                    os.environ.pop("DEPTHLOCK_PERF", None)
+                else:
+                    os.environ["DEPTHLOCK_PERF"] = orig_perf
+
+            engine = create_engine(
+                self.app,
+                detector,
+                state,
+                gallery_model=gallery,
+                processor_bridge=bridge,
+                sddm_apply=coord,
+                ui_prefs=ui_prefs,
+                perf_monitor=perf,
+            )
+            win = engine.rootObjects()[0]
+            try:
+                win.setWidth(1280)
+                win.setHeight(800)
+                win.setProperty("currentPage", win.property("previewPageIndex"))
+                QTest.qWait(100)
+
+                def walk(o, out=None, seen=None):
+                    if out is None:
+                        out, seen = [], set()
+                    if id(o) in seen:
+                        return out
+                    seen.add(id(o))
+                    out.append(o)
+                    for c in o.children():
+                        walk(c, out, seen)
+                    if hasattr(o, "childItems"):
+                        for c in o.childItems():
+                            walk(c, out, seen)
+                    return out
+
+                drag_area = None
+                for o in walk(win):
+                    if hasattr(o, "isVisible") and o.isVisible() and "MouseArea" in o.metaObject().className():
+                        if o.property("grabOffsetX") is not None:
+                            drag_area = o
+                            break
+                self.assertIsNotNone(drag_area)
+
+                init_x_ratio = state.clockXRatio
+                init_y_ratio = state.clockYRatio
+                perf.reset_records()
+
+                center = drag_area.mapToItem(win.contentItem(), QPointF(drag_area.width() / 2, drag_area.height() / 2))
+                sx, sy = int(round(center.x())), int(round(center.y()))
+                QTest.mousePress(win, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(sx, sy))
+                for i in range(1, 201):
+                    dx = int(round((i % 50) * 2 - 40))
+                    dy = int(round((i // 50) * 15 - 20))
+                    QTest.mouseMove(win, QPoint(sx + dx, sy + dy))
+                QTest.mouseRelease(win, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(sx + 38, sy + 25))
+                self.app.processEvents()
+
+                totals = perf.totals()
+                self.assertEqual(totals["reslice_calls"], 0)
+                self.assertLessEqual(totals["state_writes"], 1)
+                self.assertEqual(totals["state_writes"], 1)
+
+                records = [r for r in perf.records() if r["kind"] == "clock_drag"]
+                self.assertGreaterEqual(len(records), 150)
+                for rec in records:
+                    self.assertEqual(rec["reslice_calls"], 0)
+                    self.assertEqual(rec["state_writes"], 0)
+                    self.assertLess(rec["handler_ms"], 10.0)
+
+                self.assertTrue(
+                    abs(state.clockXRatio - init_x_ratio) > 0.005 or abs(state.clockYRatio - init_y_ratio) > 0.005
+                )
+            finally:
+                win.close()
+                del engine
+                self.app.processEvents()
+
+    def test_hash_cache_depth_signature_skip_and_coalesced_reslice(self) -> None:
+        from unittest.mock import patch
+        import numpy as np
+        from PyQt6.QtTest import QTest
+        from depthlock.cache import compute_cache_key, compute_raw_depth_key, get_default_model_path
+        from depthlock_gui.perf import PerfMonitor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            wall = t / "wall.png"
+            Image.new("RGB", (320, 180), (20, 60, 110)).save(wall)
+
+            open_count = 0
+            orig_open = Path.open
+
+            def counting_open(self_path, *args, **kwargs):
+                nonlocal open_count
+                if self_path.resolve() == wall.resolve():
+                    open_count += 1
+                return orig_open(self_path, *args, **kwargs)
+
+            with patch.object(Path, "open", counting_open):
+                k1 = compute_cache_key(wall, 1920, 1080, "m.onnx", "s1")
+                k2 = compute_cache_key(wall, 1920, 1080, "m.onnx", "s2")
+                k3 = compute_cache_key(wall, 1920, 1080, "m.onnx", "s1")
+            self.assertEqual(k1, k3)
+            self.assertNotEqual(k1, k2)
+            self.assertEqual(open_count, 1)
+
+            Image.new("RGB", (320, 180), (200, 30, 30)).save(wall)
+            k4 = compute_cache_key(wall, 1920, 1080, "m.onnx", "s1")
+            self.assertNotEqual(k4, k1)
+
+            cache_root = t / "sddm-cache"
+            try:
+                model_name = get_default_model_path(mode="depth").name
+            except Exception:
+                model_name = "depth-anything-v2-small.onnx"
+            raw_key = compute_raw_depth_key(wall, 1920, 1080, model_name)
+            raw_dir = cache_root / ".raw_depth" / raw_key
+            raw_dir.mkdir(parents=True, exist_ok=True)
+            depth = np.linspace(0.0, 1.0, 320 * 180, dtype=np.float32).reshape(180, 320)
+            np.save(raw_dir / "depth_preview.npy", depth)
+            Image.new("RGB", (320, 180), (40, 80, 120)).save(raw_dir / "bg_preview.jpg")
+
+            orig_perf = os.environ.get("DEPTHLOCK_PERF")
+            os.environ["DEPTHLOCK_PERF"] = "1"
+            try:
+                perf = PerfMonitor()
+            finally:
+                if orig_perf is None:
+                    os.environ.pop("DEPTHLOCK_PERF", None)
+                else:
+                    os.environ["DEPTHLOCK_PERF"] = orig_perf
+
+            provider = LiveSliceImageProvider()
+            slicer = LiveSlicer(provider=provider, cache_root=cache_root)
+            slicer.set_perf_monitor(perf)
+            slicer.sync(str(wall), "depth", True, 1920, 1080, 0.35, 0.12, 0.4)
+            self.assertEqual(perf.totals()["reslice_calls"], 1)
+
+            for _ in range(10):
+                slicer.sync(str(wall), "depth", True, 1920, 1080, 0.35, 0.12, 0.4)
+                slicer.scheduleSync(str(wall), "depth", True, 1920, 1080, 0.35, 0.12, 0.4)
+            self.assertEqual(perf.totals()["reslice_calls"], 1)
+
+            perf.reset_records()
+            for i in range(20):
+                slicer.scheduleSync(str(wall), "depth", True, 1920, 1080, 0.10 + i * 0.01, 0.05, 0.4)
+            QTest.qWait(250)
+            self.assertLessEqual(perf.totals()["reslice_calls"], 3)
+            self.assertGreaterEqual(perf.totals()["reslice_calls"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

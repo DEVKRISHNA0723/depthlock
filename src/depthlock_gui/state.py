@@ -6,7 +6,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QObject, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QObject, QUrl, QVariant, pyqtProperty, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QGuiApplication
 
 from depthlock_gui.gallery_model import is_supported_image
@@ -170,6 +170,7 @@ class StagedSettingsModel(QObject):
         self._status_message = "Ready"
         self._validation_errors: dict[str, str] = {}
         self._perf_monitor: Any = None
+        self._key_specs_variant = QVariant(STATE_KEY_SPECS)
         self._load_state_file()
         self._reconcile_sddm_theme()
         self._recompute_validation(emit_signal=False)
@@ -305,9 +306,9 @@ class StagedSettingsModel(QObject):
     def hasValidationErrors(self) -> bool:
         return bool(self._validation_errors)
 
-    @pyqtProperty("QVariantMap", constant=True)
-    def keySpecs(self) -> dict[str, Any]:
-        return deepcopy(STATE_KEY_SPECS)
+    @pyqtProperty("QVariant", constant=True)
+    def keySpecs(self) -> QVariant:
+        return self._key_specs_variant
 
     def _set_status(self, msg: str) -> None:
         if self._status_message != msg:
@@ -617,6 +618,26 @@ class StagedSettingsModel(QObject):
         if self._staged.get(key) == value:
             return
         self._staged[key] = value
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_state_write()
+        self._emit_all_changed()
+        self._set_status("Unsaved changes")
+
+    @pyqtSlot(float, float)
+    def setClockPosition(self, x_ratio: float, y_ratio: float) -> None:
+        ok_x, clamped_x = clamp_or_normalize_state_value("clockXRatio", float(x_ratio))
+        ok_y, clamped_y = clamp_or_normalize_state_value("clockYRatio", float(y_ratio))
+        if not ok_x or not ok_y:
+            return
+        changed = False
+        if self._staged.get("clockXRatio") != clamped_x:
+            self._staged["clockXRatio"] = clamped_x
+            changed = True
+        if self._staged.get("clockYRatio") != clamped_y:
+            self._staged["clockYRatio"] = clamped_y
+            changed = True
+        if not changed:
+            return
         if self._perf_monitor is not None:
             self._perf_monitor.record_state_write()
         self._emit_all_changed()

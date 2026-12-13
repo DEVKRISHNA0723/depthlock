@@ -65,7 +65,7 @@ def create_engine(
     live_slicer.set_perf_monitor(perf_monitor)
 
     def _sync_live() -> None:
-        live_slicer.sync(
+        live_slicer.scheduleSync(
             settings_model.selectedWallpaper,
             settings_model.mode,
             settings_model.depthEnabled,
@@ -76,9 +76,22 @@ def create_engine(
             settings_model.featherRadius,
         )
 
+    def _on_layers_changed() -> None:
+        live_slicer.invalidate_signature()
+        _sync_live()
+
     settings_model.stagedChanged.connect(_sync_live)
-    processor_bridge.layersChanged.connect(_sync_live)
-    _sync_live()
+    processor_bridge.layersChanged.connect(_on_layers_changed)
+    live_slicer.sync(
+        settings_model.selectedWallpaper,
+        settings_model.mode,
+        settings_model.depthEnabled,
+        settings_model.outputWidth,
+        settings_model.outputHeight,
+        settings_model.nearThreshold,
+        settings_model.farThreshold,
+        settings_model.featherRadius,
+    )
 
     processor_bridge.maxCacheEntries = ui_prefs.maxCacheEntries
     sddm_apply.maxCacheEntries = ui_prefs.maxCacheEntries

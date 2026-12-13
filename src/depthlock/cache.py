@@ -7,10 +7,15 @@ import fcntl
 import hashlib
 import os
 import shutil
+import threading
+from collections import OrderedDict
 from collections.abc import Iterator
 from pathlib import Path
 
 DEFAULT_MAX_CACHE_ENTRIES = 20
+_WALLPAPER_HASH_CACHE: OrderedDict[tuple[str, int, int], object] = OrderedDict()
+_WALLPAPER_HASH_LOCK = threading.Lock()
+_WALLPAPER_HASH_CACHE_MAX = 128
 
 
 class GenerationLockedError(RuntimeError):
@@ -93,6 +98,38 @@ def compute_raw_depth_key(
     return compute_cache_key(wall_path, width, height, model_name, settings="raw_depth_v1")
 
 
+def _get_base_file_hasher(wall_path: Path):
+    try:
+        resolved = wall_path.resolve()
+        st = resolved.stat()
+        cache_key = (str(resolved), int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        hasher = hashlib.sha256()
+        with wall_path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                hasher.update(chunk)
+        return hasher
+
+    with _WALLPAPER_HASH_LOCK:
+        cached = _WALLPAPER_HASH_CACHE.get(cache_key)
+        if cached is not None:
+            _WALLPAPER_HASH_CACHE.move_to_end(cache_key)
+            return cached.copy()
+
+    hasher = hashlib.sha256()
+    with resolved.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            hasher.update(chunk)
+
+    with _WALLPAPER_HASH_LOCK:
+        _WALLPAPER_HASH_CACHE[cache_key] = hasher.copy()
+        _WALLPAPER_HASH_CACHE.move_to_end(cache_key)
+        while len(_WALLPAPER_HASH_CACHE) > _WALLPAPER_HASH_CACHE_MAX:
+            _WALLPAPER_HASH_CACHE.popitem(last=False)
+
+    return hasher
+
+
 def compute_cache_key(
     wall_path: Path,
     width: int,
@@ -100,11 +137,7 @@ def compute_cache_key(
     model_name: str,
     settings: str = "",
 ) -> str:
-    """Compute SHA-256 key from wallpaper bytes, target size, model, and settings."""
-    hasher = hashlib.sha256()
-    with wall_path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            hasher.update(chunk)
+    hasher = _get_base_file_hasher(wall_path)
     hasher.update(f":{width}x{height}:{model_name}:{settings}".encode("utf-8"))
     return hasher.hexdigest()
 
