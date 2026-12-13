@@ -36,6 +36,13 @@ Automated unit/GUI/installer checks in `tests/` were executed under `DEPTHLOCK_T
 - [ ] Run `./scripts/restore-hyprlock.sh` and confirm original `~/.config/hypr/hyprlock.conf` is restored intact.
 - [ ] Run `sudo ./scripts/restore-sddm.sh --purge` and verify original `/etc/sddm.conf.d/theme.conf` is restored and `/usr/share/sddm/themes/depthlock` is removed.
 
-## 6. Legal / License Confirmation Before Public Release
+## 6. Real Display, Integrated AMD GPU & Interactive UI Polish Checks
+
+- [ ] Launch `DEPTHLOCK_PERF=1 depthlock-control-center` in a live Wayland session on the target integrated AMD graphics laptop and verify smooth interactive clock dragging (`handler_ms` < 1 ms, `reslice_calls=0`, `state_writes=0` during drag moves) and Effect slider dragging (`nearThreshold`, `farThreshold`, `featherRadius`).
+- [ ] Verify `MinimalSlider` handle grab-offset, track click, hover highlight, mouse wheel scrolling, and keyboard arrow navigation interactively with a real mouse/touchpad.
+- [ ] Verify the side Live Preview panel `Hide` / `Show preview` corner toggle and `Full preview` navigation at 1120 px, 1240x740, and 1440+ px window sizes.
+- [ ] Verify `Clock` page date and time format dropdowns show live local date/time strings in your system locale.
+
+## 7. Legal / License Confirmation Before Public Release
 
 - [ ] Review [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md): verify whether you want to keep `isnet-general-use.onnx` (`xuebinqin/DIS` / `rembg`, pre-trained weights commercial status marked **VERIFY**) in `download-model.sh` or document any additional caveat for commercial redistributors.
