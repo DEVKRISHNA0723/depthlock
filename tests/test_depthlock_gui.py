@@ -1840,6 +1840,131 @@ class DepthlockSliderGeometryTests(unittest.TestCase):
                 del engine
                 self.app.processEvents()
 
+    def test_minimal_slider_grab_offset_keyboard_wheel_track_step_and_focus(self) -> None:
+        from PyQt6.QtCore import QPoint, QPointF
+        from PyQt6.QtGui import QWheelEvent
+        from PyQt6.QtTest import QTest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            detector = ThemeDetector()
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            state = StagedSettingsModel(state_file=t / "state.json")
+            state.restoreDefaults()
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=t / "shared")
+
+            engine = create_engine(
+                self.app,
+                detector,
+                state,
+                gallery_model=gallery,
+                processor_bridge=bridge,
+                sddm_apply=coord,
+                ui_prefs=ui_prefs,
+            )
+            win = engine.rootObjects()[0]
+            try:
+                win.setWidth(1280)
+                win.setHeight(800)
+                win.setProperty("currentPage", 1)
+                QTest.qWait(80)
+
+                def walk(o, out=None, seen=None):
+                    if out is None:
+                        out, seen = [], set()
+                    if id(o) in seen:
+                        return out
+                    seen.add(id(o))
+                    out.append(o)
+                    for c in o.children():
+                        walk(c, out, seen)
+                    if hasattr(o, "childItems"):
+                        for c in o.childItems():
+                            walk(c, out, seen)
+                    return out
+
+                sliders = [
+                    o for o in walk(win)
+                    if hasattr(o, "isVisible") and o.isVisible() and "MinimalSlider" in o.metaObject().className()
+                ]
+                self.assertGreaterEqual(len(sliders), 1)
+                slider = sliders[0]
+                handle = slider.property("handle")
+                self.assertAlmostEqual(slider.property("value"), 1.0, places=3)
+
+                edge_pt = handle.mapToItem(win.contentItem(), QPointF(1.0, handle.height() / 2.0))
+                QTest.mousePress(
+                    win,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                    QPoint(int(round(edge_pt.x())), int(round(edge_pt.y()))),
+                )
+                QTest.qWait(20)
+                self.assertAlmostEqual(slider.property("value"), 1.0, places=3)
+                self.assertAlmostEqual(state.clockScale, 1.0, places=3)
+                self.assertTrue(slider.property("activeFocus"))
+
+                QTest.mouseMove(
+                    win,
+                    QPoint(int(round(edge_pt.x())) + 30, int(round(edge_pt.y()))),
+                )
+                QTest.qWait(20)
+                dragged_val = float(slider.property("value"))
+                self.assertGreater(dragged_val, 1.0)
+                self.assertAlmostEqual(round(dragged_val / 0.05) * 0.05, dragged_val, places=5)
+                QTest.mouseRelease(
+                    win,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                    QPoint(int(round(edge_pt.x())) + 30, int(round(edge_pt.y()))),
+                )
+                QTest.qWait(20)
+
+                track_left_pt = slider.mapToItem(win.contentItem(), QPointF(12.0, slider.height() / 2.0))
+                QTest.mouseClick(
+                    win,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                    QPoint(int(round(track_left_pt.x())), int(round(track_left_pt.y()))),
+                )
+                QTest.qWait(20)
+                clicked_val = float(slider.property("value"))
+                self.assertLess(clicked_val, 0.75)
+                self.assertAlmostEqual(round(clicked_val / 0.05) * 0.05, clicked_val, places=5)
+
+                before_arrow = float(slider.property("value"))
+                QTest.keyClick(win, Qt.Key.Key_Right)
+                QTest.qWait(20)
+                after_right = float(slider.property("value"))
+                self.assertAlmostEqual(after_right, before_arrow + 0.05, places=5)
+                QTest.keyClick(win, Qt.Key.Key_Left)
+                QTest.qWait(20)
+                self.assertAlmostEqual(float(slider.property("value")), before_arrow, places=5)
+
+                slider.setProperty("wheelEnabled", True)
+                slider_center = slider.mapToItem(win.contentItem(), QPointF(slider.width() / 2.0, slider.height() / 2.0))
+                wheel_ev = QWheelEvent(
+                    slider_center,
+                    win.mapToGlobal(QPoint(int(round(slider_center.x())), int(round(slider_center.y())))).toPointF(),
+                    QPoint(0, 0),
+                    QPoint(0, 120),
+                    Qt.MouseButton.NoButton,
+                    Qt.KeyboardModifier.NoModifier,
+                    Qt.ScrollPhase.NoScrollPhase,
+                    False,
+                )
+                QApplication.sendEvent(win, wheel_ev)
+                QTest.qWait(20)
+                self.assertGreater(float(slider.property("value")), before_arrow)
+
+                slider.setProperty("wheelEnabled", False)
+            finally:
+                win.close()
+                del engine
+                self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()
