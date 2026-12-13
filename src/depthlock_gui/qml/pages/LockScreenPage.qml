@@ -79,6 +79,14 @@ ScrollView {
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
+                Label {
+                    text: "Hyprlock follows your desktop wallpaper automatically. The SDDM login screen is set separately on the Wallpaper page."
+                    color: tokens.textMuted
+                    font.family: tokens.sansFont
+                    font.pixelSize: tokens.fontXs
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
             }
 
             SectionBlock {
