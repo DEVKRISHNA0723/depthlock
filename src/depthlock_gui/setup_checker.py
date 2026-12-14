@@ -183,6 +183,10 @@ class SetupChecker(QObject):
             schema = json.loads(self._key_specs_file.read_text(encoding="utf-8"))
             if schema.get("schema_version") != 1:
                 raise ValueError("schema_version != 1")
+            installed_keys = {
+                k for k, v in schema.get("keys", {}).items()
+                if isinstance(v, dict) and v.get("helper_allowed") is True
+            }
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             return {
                 "id": "polkit_helper",
@@ -194,6 +198,28 @@ class SetupChecker(QObject):
                 "actionId": "",
                 "command": cmd,
             }
+
+        repo_specs_path = self._repo_root / "configs" / "key_specs.json"
+        if repo_specs_path.is_file():
+            try:
+                repo_schema = json.loads(repo_specs_path.read_text(encoding="utf-8"))
+                repo_keys = {
+                    k for k, v in repo_schema.get("keys", {}).items()
+                    if isinstance(v, dict) and v.get("helper_allowed") is True
+                }
+                if repo_keys - installed_keys:
+                    return {
+                        "id": "polkit_helper",
+                        "title": "SDDM Polkit helper & key schema",
+                        "status": "warn",
+                        "detail": "The SDDM helper needs updating for the new options. Run the install command below.",
+                        "fixKind": "copy",
+                        "fixLabel": "Copy Command",
+                        "actionId": "",
+                        "command": cmd,
+                    }
+            except (OSError, ValueError, json.JSONDecodeError):
+                pass
 
         return {
             "id": "polkit_helper",

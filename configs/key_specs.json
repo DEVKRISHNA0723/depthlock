@@ -151,6 +151,83 @@
       "restart_needed": true,
       "helper_allowed": true
     },
+    "ClockLayout": {
+      "state_key": "clockLayout",
+      "sddm_key": "ClockLayout",
+      "type": "enum",
+      "allowed": [
+        "horizontal",
+        "stacked"
+      ],
+      "default": "horizontal",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockAlignment": {
+      "state_key": "clockAlignment",
+      "sddm_key": "ClockAlignment",
+      "type": "enum",
+      "allowed": [
+        "left",
+        "center",
+        "right"
+      ],
+      "default": "center",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockLineSpacing": {
+      "state_key": "clockLineSpacing",
+      "sddm_key": "ClockLineSpacing",
+      "type": "float",
+      "min": 0.7,
+      "max": 1.15,
+      "decimals": 2,
+      "default": 0.88,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DatePosition": {
+      "state_key": "datePosition",
+      "sddm_key": "DatePosition",
+      "type": "enum",
+      "allowed": [
+        "above",
+        "below",
+        "hidden"
+      ],
+      "default": "above",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockUse12Hour": {
+      "state_key": "clockUse12Hour",
+      "sddm_key": "ClockUse12Hour",
+      "type": "bool",
+      "default": false,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockLeadingZero": {
+      "state_key": "clockLeadingZero",
+      "sddm_key": "ClockLeadingZero",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
     "DockOpacity": {
       "state_key": "dockOpacity",
       "sddm_key": "DockOpacity",

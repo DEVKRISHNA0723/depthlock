@@ -151,6 +151,12 @@ Rectangle {
             clockOpacity: settingsModel.clockOpacity
             clockFontWeight: settingsModel.clockFontWeight
             dateVisible: settingsModel.dateVisible
+            clockLayout: settingsModel.clockLayout
+            clockAlignment: settingsModel.clockAlignment
+            clockLineSpacing: settingsModel.clockLineSpacing
+            datePosition: settingsModel.datePosition
+            clockUse12Hour: settingsModel.clockUse12Hour
+            clockLeadingZero: settingsModel.clockLeadingZero
         }
 
         Image {

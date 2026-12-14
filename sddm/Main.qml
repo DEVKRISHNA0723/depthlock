@@ -43,6 +43,20 @@ Item {
     readonly property real clockOpacity: _cfgFloat(config.ClockOpacity, 1.00, 0.20, 1.00)
     readonly property string clockFontWeight: config.ClockFontWeight && config.ClockFontWeight !== "" ? String(config.ClockFontWeight) : "regular"
     readonly property bool dateVisible: _cfgBool(config.DateVisible, true)
+    readonly property string clockLayout: String(config.ClockLayout || "").toLowerCase() === "stacked" ? "stacked" : "horizontal"
+    readonly property string clockAlignment: {
+        var a = String(config.ClockAlignment || "center").toLowerCase()
+        return (a === "left" || a === "right") ? a : "center"
+    }
+    readonly property real clockLineSpacing: _cfgFloat(config.ClockLineSpacing, 0.88, 0.70, 1.15)
+    readonly property string datePosition: {
+        if (!dateVisible)
+            return "hidden"
+        var p = String(config.DatePosition || "above").toLowerCase()
+        return (p === "below" || p === "hidden") ? p : "above"
+    }
+    readonly property bool clockUse12Hour: _cfgBool(config.ClockUse12Hour, false)
+    readonly property bool clockLeadingZero: _cfgBool(config.ClockLeadingZero, true)
     readonly property string themeFont: config.Font && config.Font !== "" ? config.Font : "Sans"
 
     readonly property real dockOpacity: _cfgFloat(config.DockOpacity, 0.85, 0.30, 1.00)
@@ -107,6 +121,12 @@ Item {
         clockOpacity: root.clockOpacity
         clockFontWeight: root.clockFontWeight
         dateVisible: root.dateVisible
+        clockLayout: root.clockLayout
+        clockAlignment: root.clockAlignment
+        clockLineSpacing: root.clockLineSpacing
+        datePosition: root.datePosition
+        clockUse12Hour: root.clockUse12Hour
+        clockLeadingZero: root.clockLeadingZero
     }
 
     Image {

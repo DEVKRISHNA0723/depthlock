@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from copy import deepcopy
 from pathlib import Path
@@ -17,6 +18,7 @@ from depthlock_gui.key_specs import (
     build_default_settings,
     clamp_or_normalize_state_value,
     get_helper_sddm_specs,
+    is_omit_when_default,
     parse_ini_value,
     validate_state_value,
 )
@@ -29,6 +31,34 @@ APPEARANCE_KEYS = tuple(
     str(spec["state_key"])
     for spec in get_helper_sddm_specs().values()
 )
+
+KNOWN_TIME_PRESETS: dict[str, tuple[str, bool, bool]] = {
+    "HH:mm": ("hm", False, True),
+    "H:mm": ("hm", False, False),
+    "hh:mm AP": ("hm", True, True),
+    "h:mm AP": ("hm", True, False),
+    "HH:mm:ss": ("hms", False, True),
+    "H:mm:ss": ("hms", False, False),
+    "hh:mm:ss AP": ("hms", True, True),
+    "h:mm:ss AP": ("hms", True, False),
+    "hh:mm": ("hm_compact", True, True),
+    "h:mm": ("hm_compact", True, False),
+}
+
+TIME_PRESET_BY_GROUP: dict[tuple[str, bool, bool], str] = {
+    ("hm", False, True): "HH:mm",
+    ("hm", False, False): "H:mm",
+    ("hm", True, True): "hh:mm AP",
+    ("hm", True, False): "h:mm AP",
+    ("hms", False, True): "HH:mm:ss",
+    ("hms", False, False): "H:mm:ss",
+    ("hms", True, True): "hh:mm:ss AP",
+    ("hms", True, False): "h:mm:ss AP",
+    ("hm_compact", False, True): "HH:mm",
+    ("hm_compact", False, False): "H:mm",
+    ("hm_compact", True, True): "hh:mm",
+    ("hm_compact", True, False): "h:mm",
+}
 
 WALLPAPER_DEPTH_KEYS = (
     "selectedWallpaper",
@@ -135,12 +165,13 @@ def _read_ini_general(path: Path) -> dict[str, str]:
     return found
 
 
-def load_sddm_theme_overrides(theme_dir: Path) -> dict[str, Any]:
+def load_sddm_theme_overrides(theme_dir: Path) -> tuple[dict[str, Any], set[str]]:
     if not theme_dir.is_dir():
-        return {}
+        return {}, set()
     merged_ini: dict[str, str] = {}
     merged_ini.update(_read_ini_general(theme_dir / "theme.conf"))
-    merged_ini.update(_read_ini_general(theme_dir / "theme.conf.user"))
+    user_ini = _read_ini_general(theme_dir / "theme.conf.user")
+    merged_ini.update(user_ini)
     parsed: dict[str, Any] = {}
     helper_specs = get_helper_sddm_specs()
     for sddm_key, spec in helper_specs.items():
@@ -149,7 +180,22 @@ def load_sddm_theme_overrides(theme_dir: Path) -> dict[str, Any]:
         ok, val = parse_ini_value(sddm_key, merged_ini[sddm_key])
         if ok:
             parsed[str(spec["state_key"])] = val
-    return parsed
+    if "DateVisible" in user_ini and "DatePosition" not in user_ini:
+        if parsed.get("dateVisible") is False:
+            parsed["datePosition"] = "hidden"
+    elif "DatePosition" in user_ini:
+        parsed["dateVisible"] = parsed.get("datePosition", "above") != "hidden"
+    if (
+        "TimeFormat" in user_ini
+        and "ClockUse12Hour" not in user_ini
+        and "ClockLeadingZero" not in user_ini
+    ):
+        fmt = parsed.get("timeFormat")
+        if isinstance(fmt, str) and fmt in KNOWN_TIME_PRESETS:
+            _, use12, leading = KNOWN_TIME_PRESETS[fmt]
+            parsed["clockUse12Hour"] = use12
+            parsed["clockLeadingZero"] = leading
+    return parsed, set(user_ini.keys())
 
 
 class StagedSettingsModel(QObject):
@@ -192,6 +238,7 @@ class StagedSettingsModel(QObject):
         self._needs_republish = False
         self._drift_message = ""
         self._perf_monitor: Any = None
+        self._sddm_user_keys: set[str] = set()
         self._key_specs_variant = QVariant(STATE_KEY_SPECS)
         self._load_state_file()
         self._reconcile_sddm_theme()
@@ -250,10 +297,29 @@ class StagedSettingsModel(QObject):
                     self._applied[key] = norm
                     self._staged[key] = norm
 
+        if "dateVisible" in raw and "datePosition" not in raw:
+            if self._applied.get("dateVisible") is False:
+                self._applied["datePosition"] = "hidden"
+                self._staged["datePosition"] = "hidden"
+        elif "datePosition" in raw:
+            vis = self._applied.get("datePosition", "above") != "hidden"
+            self._applied["dateVisible"] = vis
+            self._staged["dateVisible"] = vis
+
+        if "timeFormat" in raw and "clockUse12Hour" not in raw and "clockLeadingZero" not in raw:
+            fmt = self._applied.get("timeFormat")
+            if isinstance(fmt, str) and fmt in KNOWN_TIME_PRESETS:
+                _, use12, leading = KNOWN_TIME_PRESETS[fmt]
+                self._applied["clockUse12Hour"] = use12
+                self._staged["clockUse12Hour"] = use12
+                self._applied["clockLeadingZero"] = leading
+                self._staged["clockLeadingZero"] = leading
+
     def _reconcile_sddm_theme(self) -> None:
         if self._sddm_theme_dir is None:
             return
-        reconciled = load_sddm_theme_overrides(self._sddm_theme_dir)
+        reconciled, user_keys = load_sddm_theme_overrides(self._sddm_theme_dir)
+        self._sddm_user_keys = user_keys
         for state_key, value in reconciled.items():
             self._applied[state_key] = value
             self._staged[state_key] = value
@@ -437,7 +503,21 @@ class StagedSettingsModel(QObject):
 
     @timeFormat.setter
     def timeFormat(self, value: str) -> None:
-        self._update_field("timeFormat", value)
+        if self._staged.get("timeFormat") == value:
+            return
+        self._staged["timeFormat"] = value
+        if value in KNOWN_TIME_PRESETS:
+            _, use12, leading = KNOWN_TIME_PRESETS[value]
+            self._staged["clockUse12Hour"] = use12
+            self._staged["clockLeadingZero"] = leading
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_state_write()
+        self._emit_all_changed()
+        self._set_status("Unsaved changes")
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def isCustomTimeFormat(self) -> bool:
+        return str(self._staged["timeFormat"]) not in KNOWN_TIME_PRESETS
 
     @pyqtProperty(str, notify=stagedChanged)
     def dateFormat(self) -> str:
@@ -535,7 +615,109 @@ class StagedSettingsModel(QObject):
 
     @dateVisible.setter
     def dateVisible(self, value: bool) -> None:
-        self._update_field("dateVisible", bool(value))
+        bval = bool(value)
+        next_pos = "hidden" if not bval else (
+            "above" if self._staged.get("datePosition") == "hidden" else str(self._staged.get("datePosition", "above"))
+        )
+        if self._staged.get("dateVisible") == bval and self._staged.get("datePosition") == next_pos:
+            return
+        self._staged["dateVisible"] = bval
+        self._staged["datePosition"] = next_pos
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_state_write()
+        self._emit_all_changed()
+        self._set_status("Unsaved changes")
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def clockLayout(self) -> str:
+        return str(self._staged["clockLayout"])
+
+    @clockLayout.setter
+    def clockLayout(self, value: str) -> None:
+        ok, norm = clamp_or_normalize_state_value("clockLayout", value)
+        if ok:
+            self._update_field("clockLayout", norm)
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def clockAlignment(self) -> str:
+        return str(self._staged["clockAlignment"])
+
+    @clockAlignment.setter
+    def clockAlignment(self, value: str) -> None:
+        ok, norm = clamp_or_normalize_state_value("clockAlignment", value)
+        if ok:
+            self._update_field("clockAlignment", norm)
+
+    @pyqtProperty(float, notify=stagedChanged)
+    def clockLineSpacing(self) -> float:
+        return float(self._staged["clockLineSpacing"])
+
+    @clockLineSpacing.setter
+    def clockLineSpacing(self, value: float) -> None:
+        ok, clamped = clamp_or_normalize_state_value("clockLineSpacing", float(value))
+        if ok:
+            self._update_field("clockLineSpacing", clamped)
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def datePosition(self) -> str:
+        return str(self._staged["datePosition"])
+
+    @datePosition.setter
+    def datePosition(self, value: str) -> None:
+        ok, norm = clamp_or_normalize_state_value("datePosition", value)
+        if not ok:
+            return
+        vis = norm != "hidden"
+        if self._staged.get("datePosition") == norm and self._staged.get("dateVisible") == vis:
+            return
+        self._staged["datePosition"] = norm
+        self._staged["dateVisible"] = vis
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_state_write()
+        self._emit_all_changed()
+        self._set_status("Unsaved changes")
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def clockUse12Hour(self) -> bool:
+        return bool(self._staged["clockUse12Hour"])
+
+    @clockUse12Hour.setter
+    def clockUse12Hour(self, value: bool) -> None:
+        bval = bool(value)
+        cur_fmt = str(self._staged.get("timeFormat", ""))
+        next_fmt = cur_fmt
+        if cur_fmt in KNOWN_TIME_PRESETS:
+            group, _, _ = KNOWN_TIME_PRESETS[cur_fmt]
+            next_fmt = TIME_PRESET_BY_GROUP[(group, bval, bool(self._staged.get("clockLeadingZero", True)))]
+        if self._staged.get("clockUse12Hour") == bval and cur_fmt == next_fmt:
+            return
+        self._staged["clockUse12Hour"] = bval
+        self._staged["timeFormat"] = next_fmt
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_state_write()
+        self._emit_all_changed()
+        self._set_status("Unsaved changes")
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def clockLeadingZero(self) -> bool:
+        return bool(self._staged["clockLeadingZero"])
+
+    @clockLeadingZero.setter
+    def clockLeadingZero(self, value: bool) -> None:
+        bval = bool(value)
+        cur_fmt = str(self._staged.get("timeFormat", ""))
+        next_fmt = cur_fmt
+        if cur_fmt in KNOWN_TIME_PRESETS:
+            group, _, _ = KNOWN_TIME_PRESETS[cur_fmt]
+            next_fmt = TIME_PRESET_BY_GROUP[(group, bool(self._staged.get("clockUse12Hour", False)), bval)]
+        if self._staged.get("clockLeadingZero") == bval and cur_fmt == next_fmt:
+            return
+        self._staged["clockLeadingZero"] = bval
+        self._staged["timeFormat"] = next_fmt
+        if self._perf_monitor is not None:
+            self._perf_monitor.record_state_write()
+        self._emit_all_changed()
+        self._set_status("Unsaved changes")
 
     @pyqtProperty(float, notify=stagedChanged)
     def dockOpacity(self) -> float:
@@ -731,8 +913,24 @@ class StagedSettingsModel(QObject):
 
     @pyqtSlot(str)
     def resetField(self, state_key: str) -> None:
-        if state_key in DEFAULT_SETTINGS:
-            self._update_field(state_key, deepcopy(DEFAULT_SETTINGS[state_key]))
+        if state_key not in DEFAULT_SETTINGS:
+            return
+        if state_key == "datePosition":
+            self.datePosition = str(DEFAULT_SETTINGS["datePosition"])
+            return
+        if state_key == "dateVisible":
+            self.dateVisible = bool(DEFAULT_SETTINGS["dateVisible"])
+            return
+        if state_key == "timeFormat":
+            self.timeFormat = str(DEFAULT_SETTINGS["timeFormat"])
+            return
+        if state_key == "clockUse12Hour":
+            self.clockUse12Hour = bool(DEFAULT_SETTINGS["clockUse12Hour"])
+            return
+        if state_key == "clockLeadingZero":
+            self.clockLeadingZero = bool(DEFAULT_SETTINGS["clockLeadingZero"])
+            return
+        self._update_field(state_key, deepcopy(DEFAULT_SETTINGS[state_key]))
 
     @pyqtSlot("QVariantList")
     def resetSection(self, state_keys: list[Any]) -> None:
@@ -742,6 +940,17 @@ class StagedSettingsModel(QObject):
             if k in DEFAULT_SETTINGS and self._staged.get(k) != DEFAULT_SETTINGS[k]:
                 self._staged[k] = deepcopy(DEFAULT_SETTINGS[k])
                 changed = True
+            if k == "datePosition" and self._staged.get("dateVisible") != DEFAULT_SETTINGS["dateVisible"]:
+                self._staged["dateVisible"] = deepcopy(DEFAULT_SETTINGS["dateVisible"])
+                changed = True
+            if k == "dateVisible" and self._staged.get("datePosition") == "hidden":
+                self._staged["datePosition"] = "above"
+                changed = True
+            if k == "timeFormat":
+                for synced_key in ("clockUse12Hour", "clockLeadingZero"):
+                    if self._staged.get(synced_key) != DEFAULT_SETTINGS[synced_key]:
+                        self._staged[synced_key] = deepcopy(DEFAULT_SETTINGS[synced_key])
+                        changed = True
         if changed:
             self._emit_all_changed()
             self._set_status("Section defaults staged")
@@ -756,6 +965,9 @@ class StagedSettingsModel(QObject):
             if self._staged.get(k) != v:
                 self._staged[k] = v
                 changed = True
+        if preset.get("dateVisible") is True and self._staged.get("datePosition") == "hidden":
+            self._staged["datePosition"] = "above"
+            changed = True
         if changed:
             self._emit_all_changed()
             self._set_status(f"Applied {preset_name} preset")
@@ -787,6 +999,14 @@ class StagedSettingsModel(QObject):
             val = self._staged[state_key]
             if spec.get("type") == "bool":
                 val = bool(val)
+            if is_omit_when_default(sddm_key):
+                default_val = spec.get("default")
+                if spec.get("type") == "float" and isinstance(val, (int, float)) and isinstance(default_val, (int, float)):
+                    is_default = math.isclose(float(val), float(default_val), abs_tol=1e-6)
+                else:
+                    is_default = val == default_val
+                if is_default and sddm_key not in self._sddm_user_keys:
+                    continue
             payload[sddm_key] = val
         return payload
 
@@ -819,6 +1039,8 @@ class StagedSettingsModel(QObject):
             was_republish = self._needs_republish
             self._needs_republish = False
             self._drift_message = ""
+            written_keys = set(self.appearancePayload().keys())
+            self._sddm_user_keys |= written_keys
             self._applied = deepcopy(self._staged)
             self.save_state_file()
             if was_republish:

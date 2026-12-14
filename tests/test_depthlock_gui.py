@@ -789,6 +789,12 @@ class DepthlockPhase1FoundationTests(unittest.TestCase):
                 "ShowSessionSelector",
                 "ShowPowerButtons",
                 "ShowPasswordToggle",
+                "ClockLayout",
+                "ClockAlignment",
+                "ClockLineSpacing",
+                "DatePosition",
+                "ClockUse12Hour",
+                "ClockLeadingZero",
             },
         )
         for forbidden in ("SharedCacheDir", "BackgroundOverride", "ForegroundOverride"):
@@ -815,6 +821,31 @@ class DepthlockPhase1FoundationTests(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(bad_font.returncode, 0)
+
+            env_repo = env.copy()
+            env_repo["DEPTHLOCK_HELPER_TEST_KEY_SPECS"] = str(REPO_ROOT / "configs" / "key_specs.json")
+            invalid_stacked_payloads = [
+                '{"ClockLayout": "diagonal"}',
+                '{"ClockAlignment": "justify"}',
+                '{"ClockLineSpacing": 0.50}',
+                '{"ClockLineSpacing": 1.50}',
+                '{"ClockLineSpacing": "tight"}',
+                '{"ClockLineSpacing": NaN}',
+                '{"ClockLineSpacing": Infinity}',
+                '{"DatePosition": "side"}',
+                '{"ClockUse12Hour": "yes"}',
+                '{"ClockLeadingZero": 1}',
+            ]
+            for raw_bad in invalid_stacked_payloads:
+                r_bad = subprocess.run(
+                    [str(helper_path)],
+                    input=raw_bad,
+                    text=True,
+                    capture_output=True,
+                    env=env_repo,
+                    check=False,
+                )
+                self.assertNotEqual(r_bad.returncode, 0, f"Should reject {raw_bad}")
 
             bad_specs = t / "bad_specs.json"
             bad_specs.write_text(json.dumps({"schema_version": 999, "keys": {}}), encoding="utf-8")
@@ -1087,7 +1118,12 @@ class DepthlockPhase3SddmTests(unittest.TestCase):
             model.clockScale = 1.25
             model.clockOpacity = 0.85
             model.clockFontWeight = "bold"
-            model.dateVisible = False
+            model.clockLayout = "stacked"
+            model.clockAlignment = "left"
+            model.clockLineSpacing = 0.80
+            model.datePosition = "below"
+            model.clockUse12Hour = True
+            model.clockLeadingZero = False
             model.dockOpacity = 0.7
             model.dockRadius = 24
             model.dockBottomMargin = 56
@@ -1099,6 +1135,7 @@ class DepthlockPhase3SddmTests(unittest.TestCase):
             env = os.environ.copy()
             env["DEPTHLOCK_TEST_MODE"] = "1"
             env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_dir)
+            env["DEPTHLOCK_HELPER_TEST_KEY_SPECS"] = str(REPO_ROOT / "configs" / "key_specs.json")
             r = subprocess.run(
                 [str(helper)],
                 input=json.dumps(model.appearancePayload()),
@@ -1114,7 +1151,13 @@ class DepthlockPhase3SddmTests(unittest.TestCase):
             self.assertAlmostEqual(reconciled.clockScale, 1.25)
             self.assertAlmostEqual(reconciled.clockOpacity, 0.85)
             self.assertEqual(reconciled.clockFontWeight, "bold")
-            self.assertFalse(reconciled.dateVisible)
+            self.assertEqual(reconciled.clockLayout, "stacked")
+            self.assertEqual(reconciled.clockAlignment, "left")
+            self.assertAlmostEqual(reconciled.clockLineSpacing, 0.80)
+            self.assertEqual(reconciled.datePosition, "below")
+            self.assertTrue(reconciled.dateVisible)
+            self.assertTrue(reconciled.clockUse12Hour)
+            self.assertFalse(reconciled.clockLeadingZero)
             self.assertAlmostEqual(reconciled.dockOpacity, 0.70)
             self.assertEqual(reconciled.dockRadius, 24)
             self.assertEqual(reconciled.dockBottomMargin, 56)
@@ -1122,6 +1165,20 @@ class DepthlockPhase3SddmTests(unittest.TestCase):
             self.assertTrue(reconciled.showSessionSelector)
             self.assertFalse(reconciled.showPowerButtons)
             self.assertFalse(reconciled.showPasswordToggle)
+
+            model.dateVisible = False
+            self.assertEqual(model.datePosition, "hidden")
+            subprocess.run(
+                [str(helper)],
+                input=json.dumps(model.appearancePayload()),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=True,
+            )
+            reconciled_hidden = StagedSettingsModel(state_file=state_file, sddm_theme_dir=theme_dir)
+            self.assertFalse(reconciled_hidden.dateVisible)
+            self.assertEqual(reconciled_hidden.datePosition, "hidden")
 
             for bad in [
                 {"ClockScale": 2.5},
@@ -1195,7 +1252,7 @@ class DepthlockPhase3SddmTests(unittest.TestCase):
             Image.new("RGB", (2560, 1600), (35, 70, 120)).save(cur / "bg.jpg")
             Image.new("RGBA", (2560, 1600), (200, 120, 60, 120)).save(cur / "fg.png")
             (theme_dir / "theme.conf.user").write_text(
-                f"[General]\nSharedCacheDir={shared}\nClockScale=1.15\nClockOpacity=0.88\nClockFontWeight=medium\nDateVisible=false\nDockOpacity=0.70\nDockRadius=22\nDockBottomMargin=64\nShowUserSelector=false\nShowSessionSelector=true\nShowPowerButtons=false\nShowPasswordToggle=false\n",
+                f"[General]\nSharedCacheDir={shared}\nClockScale=1.15\nClockOpacity=0.88\nClockFontWeight=medium\nDateVisible=true\nClockLayout=stacked\nClockAlignment=left\nClockLineSpacing=0.80\nDatePosition=below\nClockUse12Hour=true\nClockLeadingZero=false\nDockOpacity=0.70\nDockRadius=22\nDockBottomMargin=64\nShowUserSelector=false\nShowSessionSelector=true\nShowPowerButtons=false\nShowPasswordToggle=false\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -2248,6 +2305,335 @@ class DepthlockLayoutAndPolishTests(unittest.TestCase):
             self.assertFalse(m_clean.needsRepublish)
             self.assertFalse(m_clean.dirty)
             self.assertFalse(m_clean.needsWallpaperPublish())
+
+
+class DepthlockStackedClockTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_stacked_depth_clock_qml_no_clip_and_variants(self) -> None:
+        engine = QQmlApplicationEngine()
+        comp = QQmlComponent(engine, QUrl.fromLocalFile(str(SDDM_COMPONENTS_DIR / "DepthClock.qml")))
+        self.assertFalse(comp.isError(), [e.toString() for e in comp.errors()])
+
+        clock = comp.create()
+        self.assertIsNotNone(clock)
+        self.assertFalse(clock.property("clip"))
+
+        date_above = clock.children()[0]
+        time_label = clock.children()[1]
+        stacked_label = clock.children()[2]
+        date_below = clock.children()[3]
+
+        for item in (date_above, time_label, stacked_label, date_below):
+            self.assertFalse(item.property("clip"))
+
+        clock.setProperty("referenceHeight", 1080)
+        self.assertTrue(time_label.property("visible"))
+        self.assertFalse(stacked_label.property("visible"))
+        self.assertTrue(date_above.property("visible"))
+        self.assertFalse(date_below.property("visible"))
+
+        clock.setProperty("clockLayout", "stacked")
+        self.assertFalse(time_label.property("visible"))
+        self.assertTrue(stacked_label.property("visible"))
+
+        parts = str(stacked_label.property("text")).split("\n")
+        self.assertEqual(len(parts), 2)
+        self.assertEqual(int(stacked_label.property("lineCount")), 2)
+        self.assertGreater(len(parts[0]), 0)
+        self.assertEqual(len(parts[1]), 2)
+
+        heights = []
+        for spacing in (0.70, 0.88, 1.00, 1.15):
+            clock.setProperty("clockLineSpacing", spacing)
+            h = float(stacked_label.property("implicitHeight"))
+            self.assertGreater(h, 0.0)
+            self.assertFalse(stacked_label.property("clip"))
+            heights.append(h)
+        self.assertEqual(heights, sorted(heights))
+        self.assertGreater(heights[-1], heights[0])
+
+        clock.setProperty("clockLineSpacing", 0.40)
+        self.assertAlmostEqual(float(stacked_label.property("lineHeight")), 0.70, places=3)
+        clock.setProperty("clockLineSpacing", 1.50)
+        self.assertAlmostEqual(float(stacked_label.property("lineHeight")), 1.15, places=3)
+
+        clock.setProperty("datePosition", "below")
+        self.assertFalse(date_above.property("visible"))
+        self.assertTrue(date_below.property("visible"))
+
+        clock.setProperty("datePosition", "hidden")
+        self.assertFalse(date_above.property("visible"))
+        self.assertFalse(date_below.property("visible"))
+
+        clock.setProperty("datePosition", "above")
+        clock.setProperty("dateVisible", False)
+        self.assertFalse(date_above.property("visible"))
+        self.assertFalse(date_below.property("visible"))
+        clock.setProperty("dateVisible", True)
+
+        from PyQt6.QtQml import QQmlExpression, qmlContext
+
+        ctx_s = qmlContext(stacked_label)
+        ctx_d = qmlContext(date_above)
+        for align_val, qt_enum_name in [
+            ("left", "Text.AlignLeft"),
+            ("center", "Text.AlignHCenter"),
+            ("right", "Text.AlignRight"),
+        ]:
+            clock.setProperty("clockAlignment", align_val)
+            res_s, undef_s = QQmlExpression(ctx_s, stacked_label, f"horizontalAlignment === {qt_enum_name}").evaluate()
+            res_d, undef_d = QQmlExpression(ctx_d, date_above, f"horizontalAlignment === {qt_enum_name}").evaluate()
+            self.assertFalse(undef_s)
+            self.assertFalse(undef_d)
+            self.assertTrue(res_s, f"stacked_label horizontalAlignment != {qt_enum_name}")
+            self.assertTrue(res_d, f"date_above horizontalAlignment != {qt_enum_name}")
+
+        for use12 in (False, True):
+            for leading in (True, False):
+                clock.setProperty("clockUse12Hour", use12)
+                clock.setProperty("clockLeadingZero", leading)
+                row_parts = str(stacked_label.property("text")).split("\n")
+                self.assertEqual(len(row_parts), 2)
+                self.assertTrue(row_parts[0].isdigit())
+                self.assertTrue(row_parts[1].isdigit())
+
+    def test_time_format_preset_vs_custom_and_toggles(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            model = StagedSettingsModel(state_file=Path(tmp) / "state.json")
+            self.assertEqual(model.timeFormat, "HH:mm")
+            self.assertFalse(model.clockUse12Hour)
+            self.assertTrue(model.clockLeadingZero)
+            self.assertFalse(model.isCustomTimeFormat)
+
+            model.clockUse12Hour = True
+            self.assertEqual(model.timeFormat, "hh:mm AP")
+            self.assertFalse(model.isCustomTimeFormat)
+
+            model.clockLeadingZero = False
+            self.assertEqual(model.timeFormat, "h:mm AP")
+
+            model.clockUse12Hour = False
+            self.assertEqual(model.timeFormat, "H:mm")
+
+            model.clockLeadingZero = True
+            self.assertEqual(model.timeFormat, "HH:mm")
+
+            model.timeFormat = "HH:mm:ss"
+            model.clockUse12Hour = True
+            self.assertEqual(model.timeFormat, "hh:mm:ss AP")
+
+            model.timeFormat = "hh:mm"
+            model.clockLeadingZero = False
+            self.assertEqual(model.timeFormat, "h:mm")
+
+            model.timeFormat = "HH 'hrs' mm"
+            self.assertTrue(model.isCustomTimeFormat)
+            model.clockUse12Hour = False
+            model.clockLeadingZero = True
+            self.assertEqual(model.timeFormat, "HH 'hrs' mm")
+            self.assertFalse(model.clockUse12Hour)
+            self.assertTrue(model.clockLeadingZero)
+
+    def test_old_helper_compatibility_and_outdated_banner(self) -> None:
+        import json
+        import subprocess
+        from depthlock_gui.gallery_model import GalleryModel
+        from depthlock_gui.perf import PerfMonitor
+        from depthlock_gui.setup_checker import SetupChecker
+        from depthlock_gui.theme import ThemeDetector
+        from depthlock_gui.ui_prefs import UiPreferencesModel
+
+        new_keys = {
+            "ClockLayout",
+            "ClockAlignment",
+            "ClockLineSpacing",
+            "DatePosition",
+            "ClockUse12Hour",
+            "ClockLeadingZero",
+        }
+        repo_specs = load_key_specs()
+        old_specs = json.loads(json.dumps(repo_specs))
+        for k in new_keys:
+            old_specs["keys"].pop(k, None)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            theme_dir = t / "theme"
+            theme_dir.mkdir()
+            old_specs_file = t / "old_specs.json"
+            old_specs_file.write_text(json.dumps(old_specs), encoding="utf-8")
+            repo_specs_file = t / "repo_specs.json"
+            repo_specs_file.write_text(json.dumps(repo_specs), encoding="utf-8")
+
+            model = StagedSettingsModel(state_file=t / "state.json", sddm_theme_dir=theme_dir)
+            default_payload = model.appearancePayload()
+            self.assertTrue(new_keys.isdisjoint(default_payload.keys()))
+
+            helper = REPO_ROOT / "scripts" / "depthlock-sddm-config"
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_dir)
+            env["DEPTHLOCK_HELPER_TEST_KEY_SPECS"] = str(old_specs_file)
+
+            r_default = subprocess.run(
+                [str(helper)],
+                input=json.dumps(default_payload),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(r_default.returncode, 0, r_default.stderr)
+
+            model.fontFamily = "Inter"
+            old_only_payload = model.appearancePayload()
+            self.assertTrue(new_keys.isdisjoint(old_only_payload.keys()))
+            r_old_only = subprocess.run(
+                [str(helper)],
+                input=json.dumps(old_only_payload),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(r_old_only.returncode, 0, r_old_only.stderr)
+
+            model.clockLayout = "stacked"
+            partial_new_payload = model.appearancePayload()
+            self.assertIn("ClockLayout", partial_new_payload)
+            for other in new_keys - {"ClockLayout"}:
+                self.assertNotIn(other, partial_new_payload)
+
+            (theme_dir / "theme.conf.user").write_text("[General]\nClockLayout=stacked\n", encoding="utf-8")
+            reconciled = StagedSettingsModel(state_file=t / "state2.json", sddm_theme_dir=theme_dir)
+            reconciled.clockLayout = "horizontal"
+            self.assertIn("ClockLayout", reconciled.appearancePayload())
+            self.assertEqual(reconciled.appearancePayload()["ClockLayout"], "horizontal")
+
+            fake_helper = t / "depthlock-sddm-config"
+            fake_helper.write_text("#!/bin/sh\n", encoding="utf-8")
+            fake_policy = t / "policy"
+            fake_policy.write_text("<policyconfig/>", encoding="utf-8")
+            coord_old = SddmApplyCoordinator(
+                sddm_cache_root=t / "sddm-cache",
+                shared_cache_root=t / "shared",
+                helper_bin=fake_helper,
+                installed_key_specs=old_specs_file,
+            )
+            self.assertTrue(coord_old.helperOutdated)
+            self.assertEqual(
+                coord_old.helperOutdatedMessage,
+                "The SDDM helper needs updating for the new options. Run the install command below.",
+            )
+
+            coord_new = SddmApplyCoordinator(
+                sddm_cache_root=t / "sddm-cache",
+                shared_cache_root=t / "shared",
+                helper_bin=fake_helper,
+                installed_key_specs=repo_specs_file,
+            )
+            self.assertFalse(coord_new.helperOutdated)
+
+            checker = SetupChecker(
+                model_dir=t / "models",
+                helper_bin=fake_helper,
+                key_specs_file=old_specs_file,
+                policy_file=fake_policy,
+                sddm_theme_dir=theme_dir,
+                shared_cache_dir=t / "shared",
+                hypr_main_file=t / "hyprlock.conf",
+                hypr_include_file=t / "depthlock.conf",
+            )
+            helper_check = next(c for c in checker.checks if c["id"] == "polkit_helper")
+            self.assertEqual(helper_check["status"], "warn")
+            self.assertIn("SDDM helper needs updating", helper_check["detail"])
+
+            def walk(o, out=None, seen=None):
+                if out is None:
+                    out, seen = [], set()
+                if id(o) in seen:
+                    return out
+                seen.add(id(o))
+                out.append(o)
+                for c in o.children():
+                    walk(c, out, seen)
+                if hasattr(o, "childItems"):
+                    for c in o.childItems():
+                        walk(c, out, seen)
+                return out
+
+            detector = ThemeDetector()
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            checker_ui = checker
+            perf = PerfMonitor()
+            engine = create_engine(
+                self.app,
+                detector,
+                model,
+                gallery_model=gallery,
+                processor_bridge=bridge,
+                sddm_apply=coord_old,
+                ui_prefs=ui_prefs,
+                setup_checker=checker_ui,
+                perf_monitor=perf,
+            )
+            win = engine.rootObjects()[0]
+            try:
+                self.app.processEvents()
+                banner = next(o for o in walk(win) if o.objectName() == "outdatedHelperBanner")
+                label = next(o for o in walk(win) if o.objectName() == "outdatedHelperLabel")
+                self.assertTrue(banner.property("visible"))
+                self.assertEqual(label.property("text"), coord_old.helperOutdatedMessage)
+
+                win.setProperty("currentPage", 1)
+                self.app.processEvents()
+                custom_note = next(o for o in walk(win) if o.objectName() == "customTimeFormatNote")
+                self.assertFalse(custom_note.property("visible"))
+                model.timeFormat = "HH 'hrs' mm"
+                self.app.processEvents()
+                self.assertTrue(custom_note.property("visible"))
+            finally:
+                win.close()
+                del engine
+                self.app.processEvents()
+
+    def test_hyprlock_stacked_clock_alignment_and_date_position(self) -> None:
+        from depthlock_gui.hyprlock_config import HyprlockSettingsModel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            sddm = StagedSettingsModel(state_file=t / "sddm.json")
+            sddm.clockLayout = "stacked"
+            sddm.clockAlignment = "left"
+            sddm.clockLineSpacing = 0.85
+            sddm.datePosition = "below"
+            sddm.clockUse12Hour = True
+            sddm.clockLeadingZero = False
+
+            hypr = HyprlockSettingsModel(
+                sddm,
+                hypr_json=t / "hyprlock.json",
+                watch_json=t / "watch.json",
+                include_file=t / "hypr" / "depthlock.conf",
+                main_file=t / "hypr" / "hyprlock.conf",
+            )
+            hypr.syncWithSddm = True
+            txt = hypr.render_include_conf()
+            self.assertIn("date +\"%-I\"", txt)
+            self.assertIn("date +\"%M\"", txt)
+            self.assertIn("halign = left", txt)
+            self.assertIn("text_align = left", txt)
+
+            self.assertEqual(txt.count("label {"), 6)
+            sddm.datePosition = "hidden"
+            txt_hidden = hypr.render_include_conf()
+            self.assertEqual(txt_hidden.count("label {"), 5)
+
 
 
 if __name__ == "__main__":

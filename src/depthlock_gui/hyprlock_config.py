@@ -17,18 +17,28 @@ from depthlock_gui.state import StagedSettingsModel
 
 TIME_PRESET_MAP: dict[str, tuple[str, str]] = {
     "HH:mm": ("24h", "$TIME"),
+    "H:mm": ("24h_nozero", 'cmd[update:5000] date +"%-H:%M"'),
     "HH:mm:ss": ("24h_sec", 'cmd[update:1000] date +"%H:%M:%S"'),
+    "H:mm:ss": ("24h_sec_nozero", 'cmd[update:1000] date +"%-H:%M:%S"'),
     "hh:mm AP": ("12h", 'cmd[update:5000] date +"%I:%M %p"'),
+    "h:mm AP": ("12h_nozero", 'cmd[update:5000] date +"%-I:%M %p"'),
     "hh:mm:ss AP": ("12h_sec", 'cmd[update:1000] date +"%I:%M:%S %p"'),
+    "h:mm:ss AP": ("12h_sec_nozero", 'cmd[update:1000] date +"%-I:%M:%S %p"'),
     "hh:mm": ("12h_compact", 'cmd[update:5000] date +"%I:%M"'),
+    "h:mm": ("12h_compact_nozero", 'cmd[update:5000] date +"%-I:%M"'),
 }
 
 HYPR_TIME_PRESETS: dict[str, str] = {
     "24h": "$TIME",
+    "24h_nozero": 'cmd[update:5000] date +"%-H:%M"',
     "24h_sec": 'cmd[update:1000] date +"%H:%M:%S"',
+    "24h_sec_nozero": 'cmd[update:1000] date +"%-H:%M:%S"',
     "12h": 'cmd[update:5000] date +"%I:%M %p"',
+    "12h_nozero": 'cmd[update:5000] date +"%-I:%M %p"',
     "12h_sec": 'cmd[update:1000] date +"%I:%M:%S %p"',
+    "12h_sec_nozero": 'cmd[update:1000] date +"%-I:%M:%S %p"',
     "12h_compact": 'cmd[update:5000] date +"%I:%M"',
+    "12h_compact_nozero": 'cmd[update:5000] date +"%-I:%M"',
 }
 
 DATE_PRESET_MAP: dict[str, tuple[str, str]] = {
@@ -468,45 +478,151 @@ class HyprlockSettingsModel(QObject):
             clock_px = max(60, min(260, int(round(155 * self._sddm.clockScale))))
             date_px = max(12, min(48, int(round(20 * max(0.75, min(1.3, self._sddm.clockScale))))))
             fg_lesser = min(self._sddm.outputWidth, self._sddm.outputHeight)
+            clock_layout = self._sddm.clockLayout
+            clock_align = self._sddm.clockAlignment
+            date_pos = "hidden" if not date_visible else self._sddm.datePosition
+            line_spacing = self._sddm.clockLineSpacing
+            use_12 = self._sddm.clockUse12Hour
+            leading_zero = self._sddm.clockLeadingZero
         else:
             time_expr = HYPR_TIME_PRESETS.get(self.timePreset, "$TIME")
             date_strftime = HYPR_DATE_PRESETS.get(self.datePreset, "%A, %B %-d")
             clock_px = self.clockSize
             date_px = self.dateSize
             fg_lesser = self.fgSize
+            clock_layout = "horizontal"
+            clock_align = "center"
+            date_pos = "above" if date_visible else "hidden"
+            line_spacing = 0.88
+            use_12 = False
+            leading_zero = True
+
+        halign = clock_align if clock_align in ("left", "right") else "center"
+        text_align = halign
+        x_pos = (
+            80 + self.clockOffsetX
+            if halign == "left"
+            else (-80 + self.clockOffsetX if halign == "right" else self.clockOffsetX)
+        )
 
         blocks = [
             f"general {{\n    hide_cursor = {'true' if self.hideCursor else 'false'}\n}}\n",
             f"background {{\n    monitor =\n    path = ~/.cache/depthlock/current/bg.jpg\n    color = rgba(24, 24, 27, 1.0)\n    blur_passes = {self.blurPasses}\n}}\n",
         ]
-        if clock_visible and date_visible:
+        if clock_visible and clock_layout == "stacked":
+            stacked_px = max(48, min(220, int(round(clock_px * 0.78))))
+            step_y = int(round(stacked_px * line_spacing * 0.95))
+            hours_y = self.clockOffsetY + step_y // 2
+            minutes_y = self.clockOffsetY - step_y // 2
+            hour_fmt = ("%I" if leading_zero else "%-I") if use_12 else ("%H" if leading_zero else "%-H")
+            if date_pos == "above":
+                date_y = hours_y + int(round(stacked_px * 0.72))
+                blocks.append(
+                    "label {\n"
+                    "    monitor =\n"
+                    f"    text = cmd[update:5000] date +\"{date_strftime}\"\n"
+                    f"    color = {date_color}\n"
+                    f"    font_size = {date_px}\n"
+                    f"    font_family = {font_family}\n"
+                    f"    text_align = {text_align}\n"
+                    f"    position = {x_pos}, {date_y}\n"
+                    f"    halign = {halign}\n"
+                    "    valign = center\n"
+                    "    zindex = 1\n"
+                    "}\n"
+                )
             blocks.append(
                 "label {\n"
                 "    monitor =\n"
-                f"    text = cmd[update:5000] date +\"{date_strftime}\"\n"
-                f"    color = {date_color}\n"
-                f"    font_size = {date_px}\n"
-                f"    font_family = {font_family}\n"
-                f"    position = {self.clockOffsetX}, {self.dateOffsetY}\n"
-                "    halign = center\n"
-                "    valign = center\n"
-                "    zindex = 1\n"
-                "}\n"
-            )
-        if clock_visible:
-            blocks.append(
-                "label {\n"
-                "    monitor =\n"
-                f"    text = {time_expr}\n"
+                f"    text = cmd[update:5000] date +\"{hour_fmt}\"\n"
                 f"    color = {clock_color}\n"
-                f"    font_size = {clock_px}\n"
+                f"    font_size = {stacked_px}\n"
                 f"    font_family = {font_family}\n"
-                f"    position = {self.clockOffsetX}, {self.clockOffsetY}\n"
-                "    halign = center\n"
+                f"    text_align = {text_align}\n"
+                f"    position = {x_pos}, {hours_y}\n"
+                f"    halign = {halign}\n"
                 "    valign = center\n"
                 "    zindex = 1\n"
                 "}\n"
             )
+            blocks.append(
+                "label {\n"
+                "    monitor =\n"
+                "    text = cmd[update:1000] date +\"%M\"\n"
+                f"    color = {clock_color}\n"
+                f"    font_size = {stacked_px}\n"
+                f"    font_family = {font_family}\n"
+                f"    text_align = {text_align}\n"
+                f"    position = {x_pos}, {minutes_y}\n"
+                f"    halign = {halign}\n"
+                "    valign = center\n"
+                "    zindex = 1\n"
+                "}\n"
+            )
+            if date_pos == "below":
+                date_y = minutes_y - int(round(stacked_px * 0.72))
+                blocks.append(
+                    "label {\n"
+                    "    monitor =\n"
+                    f"    text = cmd[update:5000] date +\"{date_strftime}\"\n"
+                    f"    color = {date_color}\n"
+                    f"    font_size = {date_px}\n"
+                    f"    font_family = {font_family}\n"
+                    f"    text_align = {text_align}\n"
+                    f"    position = {x_pos}, {date_y}\n"
+                    f"    halign = {halign}\n"
+                    "    valign = center\n"
+                    "    zindex = 1\n"
+                    "}\n"
+                )
+        else:
+            if clock_visible and date_pos == "above":
+                date_y = self.dateOffsetY if use_sync else self.dateOffsetY
+                blocks.append(
+                    "label {\n"
+                    "    monitor =\n"
+                    f"    text = cmd[update:5000] date +\"{date_strftime}\"\n"
+                    f"    color = {date_color}\n"
+                    f"    font_size = {date_px}\n"
+                    f"    font_family = {font_family}\n"
+                    f"    text_align = {text_align}\n"
+                    f"    position = {x_pos}, {date_y}\n"
+                    f"    halign = {halign}\n"
+                    "    valign = center\n"
+                    "    zindex = 1\n"
+                    "}\n"
+                )
+            if clock_visible:
+                blocks.append(
+                    "label {\n"
+                    "    monitor =\n"
+                    f"    text = {time_expr}\n"
+                    f"    color = {clock_color}\n"
+                    f"    font_size = {clock_px}\n"
+                    f"    font_family = {font_family}\n"
+                    f"    text_align = {text_align}\n"
+                    f"    position = {x_pos}, {self.clockOffsetY}\n"
+                    f"    halign = {halign}\n"
+                    "    valign = center\n"
+                    "    zindex = 1\n"
+                    "}\n"
+                )
+            if clock_visible and date_pos == "below":
+                date_y = self.clockOffsetY - int(round(clock_px * 0.72))
+                blocks.append(
+                    "label {\n"
+                    "    monitor =\n"
+                    f"    text = cmd[update:5000] date +\"{date_strftime}\"\n"
+                    f"    color = {date_color}\n"
+                    f"    font_size = {date_px}\n"
+                    f"    font_family = {font_family}\n"
+                    f"    text_align = {text_align}\n"
+                    f"    position = {x_pos}, {date_y}\n"
+                    f"    halign = {halign}\n"
+                    "    valign = center\n"
+                    "    zindex = 1\n"
+                    "}\n"
+                )
         blocks.append(
             "image {\n"
             "    monitor =\n"

@@ -30,10 +30,32 @@ ScrollView {
 
     readonly property var timePresets: [
         { title: "24-hour", fmt: "HH:mm" },
+        { title: "24-hour, no leading zero", fmt: "H:mm" },
         { title: "24-hour with seconds", fmt: "HH:mm:ss" },
+        { title: "24-hour with seconds, no zero", fmt: "H:mm:ss" },
         { title: "12-hour", fmt: "hh:mm AP" },
+        { title: "12-hour, no leading zero", fmt: "h:mm AP" },
         { title: "12-hour with seconds", fmt: "hh:mm:ss AP" },
-        { title: "12-hour compact", fmt: "hh:mm" }
+        { title: "12-hour with seconds, no zero", fmt: "h:mm:ss AP" },
+        { title: "12-hour compact", fmt: "hh:mm" },
+        { title: "12-hour compact, no zero", fmt: "h:mm" }
+    ]
+
+    readonly property var layoutOptions: [
+        { label: "Horizontal", value: "horizontal" },
+        { label: "Stacked", value: "stacked" }
+    ]
+
+    readonly property var datePositionOptions: [
+        { label: "Above", value: "above" },
+        { label: "Below", value: "below" },
+        { label: "Hidden", value: "hidden" }
+    ]
+
+    readonly property var alignmentOptions: [
+        { label: "Left", value: "left" },
+        { label: "Center", value: "center" },
+        { label: "Right", value: "right" }
     ]
 
     readonly property var datePresets: [
@@ -107,6 +129,10 @@ ScrollView {
                 showRestoreDefaults: true
                 onRestoreDefaultsRequested: settingsModel.resetSection([
                     "clockVisible",
+                    "clockLayout",
+                    "clockAlignment",
+                    "clockLineSpacing",
+                    "datePosition",
                     "dateVisible",
                     "clockXRatio",
                     "clockYRatio",
@@ -132,18 +158,106 @@ ScrollView {
 
                 ControlRow {
                     tokens: page.tokens
-                    label: "Show date"
-                    helperText: "Toggle the date line displayed above the clock digits."
-                    canReset: settingsModel.dateVisible !== settingsModel.keySpecs.dateVisible["default"]
-                    onResetRequested: settingsModel.resetField("dateVisible")
+                    label: "Clock layout"
+                    helperText: "Display hours and minutes side by side or stacked vertically."
+                    canReset: settingsModel.clockLayout !== settingsModel.keySpecs.clockLayout["default"]
+                    onResetRequested: settingsModel.resetField("clockLayout")
 
-                    MinimalSwitch {
-                        tokens: page.tokens
-                        checked: settingsModel.dateVisible
-                        enabled: settingsModel.clockVisible
-                        onToggled: settingsModel.dateVisible = checked
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: page.tokens.spaceXs
+
+                        Repeater {
+                            model: page.layoutOptions
+                            delegate: MinimalButton {
+                                required property var modelData
+                                tokens: page.tokens
+                                text: modelData.label
+                                size: "sm"
+                                variant: settingsModel.clockLayout === modelData.value ? "primary" : "secondary"
+                                enabled: settingsModel.clockVisible
+                                Layout.fillWidth: true
+                                onClicked: settingsModel.clockLayout = modelData.value
+                            }
+                        }
                     }
-                    Item { Layout.fillWidth: true }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Date position"
+                    helperText: "Place the date above or below the clock, or hide it."
+                    canReset: settingsModel.datePosition !== settingsModel.keySpecs.datePosition["default"]
+                    onResetRequested: settingsModel.resetField("datePosition")
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: page.tokens.spaceXs
+
+                        Repeater {
+                            model: page.datePositionOptions
+                            delegate: MinimalButton {
+                                required property var modelData
+                                tokens: page.tokens
+                                text: modelData.label
+                                size: "sm"
+                                variant: settingsModel.datePosition === modelData.value ? "primary" : "secondary"
+                                enabled: settingsModel.clockVisible
+                                Layout.fillWidth: true
+                                onClicked: settingsModel.datePosition = modelData.value
+                            }
+                        }
+                    }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Alignment"
+                    helperText: "Align digits and date together. In Hyprlock, left and right alignment is best-effort."
+                    canReset: settingsModel.clockAlignment !== settingsModel.keySpecs.clockAlignment["default"]
+                    onResetRequested: settingsModel.resetField("clockAlignment")
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: page.tokens.spaceXs
+
+                        Repeater {
+                            model: page.alignmentOptions
+                            delegate: MinimalButton {
+                                required property var modelData
+                                tokens: page.tokens
+                                text: modelData.label
+                                size: "sm"
+                                variant: settingsModel.clockAlignment === modelData.value ? "primary" : "secondary"
+                                enabled: settingsModel.clockVisible
+                                Layout.fillWidth: true
+                                onClicked: settingsModel.clockAlignment = modelData.value
+                            }
+                        }
+                    }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    visible: settingsModel.clockLayout === "stacked"
+                    label: "Line spacing"
+                    helperText: "Vertical spacing multiplier between stacked hour and minute rows."
+                    canReset: Math.abs(settingsModel.clockLineSpacing - settingsModel.keySpecs.clockLineSpacing["default"]) > 0.005
+                    valueText: Math.round(settingsModel.clockLineSpacing * 100) + "%"
+                    longestValueText: "115%"
+                    valueDimmed: !settingsModel.clockVisible
+                    onResetRequested: settingsModel.resetField("clockLineSpacing")
+
+                    MinimalSlider {
+                        tokens: page.tokens
+                        Layout.fillWidth: true
+                        from: settingsModel.keySpecs.clockLineSpacing.min
+                        to: settingsModel.keySpecs.clockLineSpacing.max
+                        stepSize: 0.01
+                        value: settingsModel.clockLineSpacing
+                        enabled: settingsModel.clockVisible
+                        onMoved: settingsModel.clockLineSpacing = Math.round(value * 100) / 100
+                    }
                 }
 
                 ControlRow {
@@ -248,7 +362,7 @@ ScrollView {
                 onRestoreDefaultsRequested: {
                     page.forceCustomTime = false
                     page.forceCustomDate = false
-                    settingsModel.resetSection(["fontFamily", "clockFontWeight", "timeFormat", "dateFormat"])
+                    settingsModel.resetSection(["fontFamily", "clockFontWeight", "clockUse12Hour", "clockLeadingZero", "timeFormat", "dateFormat"])
                 }
 
                 ControlRow {
@@ -335,6 +449,51 @@ ScrollView {
 
                 ControlRow {
                     tokens: page.tokens
+                    label: "12-hour clock"
+                    helperText: settingsModel.isCustomTimeFormat
+                        ? "Custom time format is kept; applies to stacked layout."
+                        : "Switch between 12-hour and 24-hour digits."
+                    canReset: settingsModel.clockUse12Hour !== settingsModel.keySpecs.clockUse12Hour["default"]
+                    onResetRequested: settingsModel.resetField("clockUse12Hour")
+
+                    MinimalSwitch {
+                        tokens: page.tokens
+                        checked: settingsModel.clockUse12Hour
+                        onToggled: settingsModel.clockUse12Hour = checked
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Leading zero"
+                    helperText: settingsModel.isCustomTimeFormat
+                        ? "Custom time format is kept; applies to stacked layout."
+                        : "Pad single-digit hours with a leading zero."
+                    canReset: settingsModel.clockLeadingZero !== settingsModel.keySpecs.clockLeadingZero["default"]
+                    onResetRequested: settingsModel.resetField("clockLeadingZero")
+
+                    MinimalSwitch {
+                        tokens: page.tokens
+                        checked: settingsModel.clockLeadingZero
+                        onToggled: settingsModel.clockLeadingZero = checked
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                Label {
+                    objectName: "customTimeFormatNote"
+                    visible: settingsModel.isCustomTimeFormat
+                    text: "Custom time format is kept unchanged; 12-hour and leading zero toggles apply to the stacked clock layout only."
+                    color: tokens.textMuted
+                    font.family: tokens.sansFont
+                    font.pixelSize: tokens.fontXs
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
+                ControlRow {
+                    tokens: page.tokens
                     label: "Date format"
                     helperText: "Live example: " + Qt.formatDateTime(page.sampleNow, settingsModel.dateFormat)
                     tooltipText: "Qt date format tokens (for example dddd, MMMM d)"
@@ -406,7 +565,7 @@ ScrollView {
                 ControlRow {
                     tokens: page.tokens
                     label: "Date color"
-                    helperText: "Color of the date line above the clock."
+                    helperText: "Color of the date line."
                     errorText: settingsModel.validationErrors.dateColor || ""
                     canReset: settingsModel.dateColor.toUpperCase() !== settingsModel.keySpecs.dateColor["default"]
                     onResetRequested: settingsModel.resetField("dateColor")

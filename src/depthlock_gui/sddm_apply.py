@@ -18,6 +18,7 @@ from depthlock.publisher import (
     publish_pair_to_shared_cache,
 )
 from depthlock_gui.gallery_model import is_supported_image
+from depthlock_gui.key_specs import PRODUCTION_KEY_SPECS_PATH, get_missing_helper_keys
 from depthlock_gui.processor_bridge import get_sddm_cache_root
 
 HELPER_BIN = Path("/usr/local/libexec/depthlock-sddm-config")
@@ -43,12 +44,14 @@ class SddmApplyCoordinator(QObject):
         sddm_cache_root: Path | None = None,
         shared_cache_root: Path | None = None,
         helper_bin: Path | None = None,
+        installed_key_specs: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._sddm_cache_root = get_sddm_cache_root(sddm_cache_root)
         self._shared_cache_root = get_shared_cache_root(shared_cache_root)
         self._helper_bin = helper_bin or HELPER_BIN
+        self._installed_key_specs = installed_key_specs or PRODUCTION_KEY_SPECS_PATH
         self._proc: QProcess | None = None
         self._applying = False
         self._cancel_requested = False
@@ -75,6 +78,18 @@ class SddmApplyCoordinator(QObject):
     @pyqtProperty(bool, notify=helperStatusChanged)
     def helperMissingAlert(self) -> bool:
         return self._helper_missing_alert and not self._helper_bin.is_file()
+
+    @pyqtProperty(bool, notify=helperStatusChanged)
+    def helperOutdated(self) -> bool:
+        if not self._helper_bin.is_file():
+            return False
+        if not self._installed_key_specs.is_file():
+            return True
+        return bool(get_missing_helper_keys(self._installed_key_specs))
+
+    @pyqtProperty(str, constant=True)
+    def helperOutdatedMessage(self) -> str:
+        return "The SDDM helper needs updating for the new options. Run the install command below."
 
     @pyqtProperty(str, constant=True)
     def helperInstallCommand(self) -> str:
@@ -337,6 +352,9 @@ class SddmApplyCoordinator(QObject):
         if exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0:
             if exit_code in (126, 127):
                 self._finish(False, "Polkit authorization dismissed or pkexec unavailable")
+            elif "Unsupported configuration keys" in stderr and self.helperOutdated:
+                self.helperStatusChanged.emit()
+                self._finish(False, f"{self.helperOutdatedMessage} ({self.helperInstallCommand})")
             else:
                 self._finish(False, stderr or f"Helper failed with exit code {exit_code}")
             return

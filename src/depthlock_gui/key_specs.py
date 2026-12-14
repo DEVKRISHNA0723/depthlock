@@ -67,6 +67,39 @@ def get_helper_sddm_specs() -> dict[str, dict[str, Any]]:
     }
 
 
+def is_omit_when_default(sddm_key: str) -> bool:
+    spec = KEY_SPECS.get(sddm_key)
+    return bool(spec and spec.get("omit_when_default") is True)
+
+
+def load_installed_key_specs(path: Path | None = None) -> dict[str, Any] | None:
+    target = path if path is not None else PRODUCTION_KEY_SPECS_PATH
+    if not target.is_file() or target.is_symlink():
+        return None
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(raw, dict) or raw.get("schema_version") != SUPPORTED_SCHEMA_VERSION:
+        return None
+    keys = raw.get("keys")
+    if not isinstance(keys, dict) or not keys:
+        return None
+    return raw
+
+
+def get_missing_helper_keys(installed_path: Path | None = None) -> set[str]:
+    installed = load_installed_key_specs(installed_path)
+    if installed is None:
+        return set()
+    installed_keys = {
+        name
+        for name, spec in installed["keys"].items()
+        if isinstance(spec, dict) and spec.get("helper_allowed") is True
+    }
+    return set(get_helper_sddm_specs().keys()) - installed_keys
+
+
 def validate_state_value(state_key: str, value: Any) -> str:
     spec = STATE_KEY_SPECS.get(state_key)
     if spec is None:

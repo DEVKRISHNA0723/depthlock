@@ -284,6 +284,70 @@ ApplicationWindow {
             }
 
             Rectangle {
+                id: outdatedHelperBanner
+                objectName: "outdatedHelperBanner"
+                Layout.fillWidth: true
+                visible: sddmApply.helperInstalled && sddmApply.helperOutdated
+                implicitHeight: outdatedHelperRow.implicitHeight + 16
+                color: appTokens.surfaceElevatedBg
+
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 1
+                    color: appTokens.accentBorder
+                }
+
+                RowLayout {
+                    id: outdatedHelperRow
+                    anchors.fill: parent
+                    anchors.leftMargin: appTokens.spaceLg
+                    anchors.rightMargin: appTokens.spaceLg
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 8
+                    spacing: appTokens.spaceSm
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Label {
+                            objectName: "outdatedHelperLabel"
+                            text: sddmApply.helperOutdatedMessage
+                            color: appTokens.textPrimary
+                            font.family: appTokens.sansFont
+                            font.pixelSize: appTokens.fontXs
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            objectName: "outdatedHelperCommandLabel"
+                            text: sddmApply.helperInstallCommand
+                            color: appTokens.textSecondary
+                            font.family: appTokens.monoFont
+                            font.pixelSize: appTokens.fontXs
+                            elide: Text.ElideMiddle
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    MinimalButton {
+                        id: copyOutdatedHelperBtn
+                        tokens: appTokens
+                        text: "Copy Command"
+                        variant: "secondary"
+                        size: "sm"
+                        onClicked: {
+                            if (sddmApply.copyHelperCommand())
+                                toastBanner.show("Copied install command to clipboard", "info")
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
                 Layout.fillWidth: true
                 height: appTokens.footerHeight
                 color: appTokens.surfaceBg
