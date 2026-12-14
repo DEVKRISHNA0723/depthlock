@@ -795,6 +795,14 @@ class DepthlockPhase1FoundationTests(unittest.TestCase):
                 "DatePosition",
                 "ClockUse12Hour",
                 "ClockLeadingZero",
+                "DockTintMode",
+                "DockCustomColor",
+                "DockBgColor",
+                "DockTextColor",
+                "DockMutedTextColor",
+                "DockBorderColor",
+                "DockFieldBgColor",
+                "DockAccentColor",
             },
         )
         for forbidden in ("SharedCacheDir", "BackgroundOverride", "ForegroundOverride"):
@@ -835,6 +843,14 @@ class DepthlockPhase1FoundationTests(unittest.TestCase):
                 '{"DatePosition": "side"}',
                 '{"ClockUse12Hour": "yes"}',
                 '{"ClockLeadingZero": 1}',
+                '{"DockTintMode": "rainbow"}',
+                '{"DockCustomColor": "red"}',
+                '{"DockBgColor": "#123"}',
+                '{"DockTextColor": "#GGGGGG"}',
+                '{"DockMutedTextColor": ""}',
+                '{"DockBorderColor": 123}',
+                '{"DockFieldBgColor": "#12345"}',
+                '{"DockAccentColor": "blue"}',
             ]
             for raw_bad in invalid_stacked_payloads:
                 r_bad = subprocess.run(
@@ -1252,7 +1268,7 @@ class DepthlockPhase3SddmTests(unittest.TestCase):
             Image.new("RGB", (2560, 1600), (35, 70, 120)).save(cur / "bg.jpg")
             Image.new("RGBA", (2560, 1600), (200, 120, 60, 120)).save(cur / "fg.png")
             (theme_dir / "theme.conf.user").write_text(
-                f"[General]\nSharedCacheDir={shared}\nClockScale=1.15\nClockOpacity=0.88\nClockFontWeight=medium\nDateVisible=true\nClockLayout=stacked\nClockAlignment=left\nClockLineSpacing=0.80\nDatePosition=below\nClockUse12Hour=true\nClockLeadingZero=false\nDockOpacity=0.70\nDockRadius=22\nDockBottomMargin=64\nShowUserSelector=false\nShowSessionSelector=true\nShowPowerButtons=false\nShowPasswordToggle=false\n",
+                f"[General]\nSharedCacheDir={shared}\nClockScale=1.15\nClockOpacity=0.88\nClockFontWeight=medium\nDateVisible=true\nClockLayout=stacked\nClockAlignment=left\nClockLineSpacing=0.80\nDatePosition=below\nClockUse12Hour=true\nClockLeadingZero=false\nDockTintMode=auto\nDockCustomColor=#1E293B\nDockBgColor=#141C28\nDockTextColor=#F4F4F5\nDockMutedTextColor=#B4BCC8\nDockBorderColor=#2EFFFFFF\nDockFieldBgColor=#1AFFFFFF\nDockAccentColor=#A6C4EE\nDockOpacity=0.70\nDockRadius=22\nDockBottomMargin=64\nShowUserSelector=false\nShowSessionSelector=true\nShowPowerButtons=false\nShowPasswordToggle=false\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -2633,6 +2649,294 @@ class DepthlockStackedClockTests(unittest.TestCase):
             sddm.datePosition = "hidden"
             txt_hidden = hypr.render_include_conf()
             self.assertEqual(txt_hidden.count("label {"), 5)
+
+
+class DepthlockDockTintTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_neutral_mode_payload_and_theme_conf_user_identical_and_strips_old_colors(self) -> None:
+        import json
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            theme_clean = t / "theme_clean"
+            theme_legacy = t / "theme_legacy"
+            theme_clean.mkdir()
+            theme_legacy.mkdir()
+
+            model = StagedSettingsModel(state_file=t / "state.json", sddm_theme_dir=theme_clean)
+            payload = model.appearancePayload()
+            expected_legacy_keys = {
+                "Font",
+                "TimeFormat",
+                "DateFormat",
+                "ClockVisible",
+                "ClockXRatio",
+                "ClockYRatio",
+                "ClockColor",
+                "DateColor",
+                "AccentColor",
+                "ClockScale",
+                "ClockOpacity",
+                "ClockFontWeight",
+                "DateVisible",
+                "DockOpacity",
+                "DockRadius",
+                "DockBottomMargin",
+                "ShowUserSelector",
+                "ShowSessionSelector",
+                "ShowPowerButtons",
+                "ShowPasswordToggle",
+            }
+            self.assertEqual(set(payload.keys()), expected_legacy_keys)
+            for k in (
+                "DockTintMode",
+                "DockCustomColor",
+                "DockBgColor",
+                "DockTextColor",
+                "DockMutedTextColor",
+                "DockBorderColor",
+                "DockFieldBgColor",
+                "DockAccentColor",
+            ):
+                self.assertNotIn(k, payload)
+
+            helper = REPO_ROOT / "scripts" / "depthlock-sddm-config"
+            env = os.environ.copy()
+            env["DEPTHLOCK_TEST_MODE"] = "1"
+            env["DEPTHLOCK_HELPER_TEST_KEY_SPECS"] = str(REPO_ROOT / "configs" / "key_specs.json")
+
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_clean)
+            subprocess.run(
+                [str(helper)],
+                input=json.dumps(payload),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=True,
+            )
+
+            legacy_only = {k: v for k, v in payload.items() if k in expected_legacy_keys}
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_legacy)
+            subprocess.run(
+                [str(helper)],
+                input=json.dumps(legacy_only),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=True,
+            )
+            self.assertEqual(
+                (theme_clean / "theme.conf.user").read_text(encoding="utf-8"),
+                (theme_legacy / "theme.conf.user").read_text(encoding="utf-8"),
+            )
+
+            theme_dirty = t / "theme_dirty"
+            theme_dirty.mkdir()
+            (theme_dirty / "theme.conf.user").write_text(
+                "[General]\n"
+                "Font=Inter\n"
+                "DockTintMode=custom\n"
+                "DockCustomColor=#334455\n"
+                "DockBgColor=#223344\n"
+                "DockTextColor=#F4F4F5\n"
+                "DockMutedTextColor=#C0C8D2\n"
+                "DockBorderColor=#2EFFFFFF\n"
+                "DockFieldBgColor=#14FFFFFF\n"
+                "DockAccentColor=#99CCFF\n",
+                encoding="utf-8",
+            )
+            m2 = StagedSettingsModel(state_file=t / "state2.json", sddm_theme_dir=theme_dirty)
+            m2.dockTintMode = "neutral"
+            neutral_payload = m2.appearancePayload()
+            self.assertEqual(neutral_payload.get("DockTintMode"), "neutral")
+            for k in (
+                "DockBgColor",
+                "DockTextColor",
+                "DockMutedTextColor",
+                "DockBorderColor",
+                "DockFieldBgColor",
+                "DockAccentColor",
+            ):
+                self.assertNotIn(k, neutral_payload)
+
+            env["DEPTHLOCK_HELPER_TEST_THEME_DIR"] = str(theme_dirty)
+            subprocess.run(
+                [str(helper)],
+                input=json.dumps(neutral_payload),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=True,
+            )
+            written = (theme_dirty / "theme.conf.user").read_text(encoding="utf-8")
+            self.assertIn("DockTintMode=neutral", written)
+            self.assertIn("Font=Inter", written)
+            for k in (
+                "DockBgColor",
+                "DockTextColor",
+                "DockMutedTextColor",
+                "DockBorderColor",
+                "DockFieldBgColor",
+                "DockAccentColor",
+            ):
+                self.assertNotIn(k, written)
+
+    def test_dock_contrast_enforced_across_wallpapers_and_low_opacity(self) -> None:
+        from depthlock_gui.dock_tint import (
+            composite_over,
+            contrast_ratio,
+            parse_hex_rgb,
+            resolve_dock_palette,
+            sample_dock_backdrop,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            cases = [
+                ("bright", (245, 246, 250), "auto", "#1E293B", False),
+                ("dark", (10, 14, 22), "auto", "#1E293B", False),
+                ("grayscale", (132, 132, 132), "auto", "#1E293B", False),
+                ("low_color", (82, 88, 92), "auto", "#1E293B", False),
+                ("custom_white_on_dark", (8, 10, 14), "custom", "#FFFFFF", True),
+                ("custom_black_on_bright", (248, 248, 250), "custom", "#050505", True),
+                ("custom_midgray_on_midgray", (118, 118, 118), "custom", "#777777", True),
+            ]
+            for name, rgb, mode, custom_hex, expect_adjusted in cases:
+                img_path = t / f"{name}.png"
+                Image.new("RGB", (640, 360), rgb).save(img_path)
+                sample = sample_dock_backdrop(str(img_path), 1920, 1080)
+                self.assertIsNotNone(sample)
+                backdrop_rgb = sample["backdrop_rgb"]
+
+                for opacity in (0.30, 0.85):
+                    pal = resolve_dock_palette(
+                        mode=mode,
+                        wallpaper_path=str(img_path),
+                        custom_color=custom_hex,
+                        dock_opacity=opacity,
+                        output_width=1920,
+                        output_height=1080,
+                    )
+                    bg_rgb = parse_hex_rgb(pal["dockBgColor"])
+                    txt_rgb = parse_hex_rgb(pal["dockTextColor"])
+                    muted_rgb = parse_hex_rgb(pal["dockMutedTextColor"])
+                    accent_rgb = parse_hex_rgb(pal["dockAccentColor"])
+                    self.assertIsNotNone(bg_rgb)
+                    self.assertIsNotNone(txt_rgb)
+                    self.assertIsNotNone(muted_rgb)
+                    self.assertIsNotNone(accent_rgb)
+
+                    comp_rgb = composite_over(bg_rgb, opacity, backdrop_rgb)
+                    self.assertGreaterEqual(contrast_ratio(txt_rgb, bg_rgb), 4.5, f"{name}@{opacity} glass")
+                    self.assertGreaterEqual(contrast_ratio(txt_rgb, comp_rgb), 4.5, f"{name}@{opacity} comp")
+                    self.assertGreaterEqual(contrast_ratio(muted_rgb, bg_rgb), 4.5, f"{name}@{opacity} muted glass")
+                    self.assertGreaterEqual(contrast_ratio(muted_rgb, comp_rgb), 4.5, f"{name}@{opacity} muted comp")
+
+                    field_alpha = int(pal["dockFieldBgColor"][1:3], 16) / 255.0
+                    field_rgb = parse_hex_rgb(pal["dockFieldBgColor"])
+                    field_glass = composite_over(field_rgb, field_alpha, bg_rgb)
+                    field_comp = composite_over(field_rgb, field_alpha, comp_rgb)
+                    self.assertGreaterEqual(contrast_ratio(txt_rgb, field_glass), 4.5, f"{name}@{opacity} field glass")
+                    self.assertGreaterEqual(contrast_ratio(txt_rgb, field_comp), 4.5, f"{name}@{opacity} field comp")
+
+                    perceived = (0.299 * accent_rgb[0] + 0.587 * accent_rgb[1] + 0.114 * accent_rgb[2]) / 255.0
+                    btn_txt = (9, 9, 11) if perceived > 0.58 else (244, 244, 245)
+                    self.assertGreaterEqual(contrast_ratio(btn_txt, accent_rgb), 4.5, f"{name}@{opacity} button")
+
+                    if name == "grayscale":
+                        self.assertEqual(bg_rgb[0], bg_rgb[1])
+                        self.assertEqual(bg_rgb[1], bg_rgb[2])
+                    if expect_adjusted and opacity == 0.30:
+                        self.assertTrue(pal["adjusted"], f"{name} expected contrast adjustment at 0.30 opacity")
+
+    def test_login_dock_view_qml_hyprlock_and_ui_note(self) -> None:
+        from depthlock_gui.gallery_model import GalleryModel
+        from depthlock_gui.hyprlock_config import HyprlockSettingsModel
+        from depthlock_gui.perf import PerfMonitor
+        from depthlock_gui.theme import ThemeDetector
+        from depthlock_gui.ui_prefs import UiPreferencesModel
+
+        engine = QQmlApplicationEngine()
+        comp = QQmlComponent(engine, QUrl.fromLocalFile(str(SDDM_COMPONENTS_DIR / "LoginDockView.qml")))
+        self.assertFalse(comp.isError(), [e.toString() for e in comp.errors()])
+        dock_view = comp.create()
+        self.assertIsNotNone(dock_view)
+        self.assertEqual(dock_view.property("dockTintMode"), "neutral")
+        dock_view.setProperty("dockTintMode", "auto")
+        dock_view.setProperty("dockBgColor", "#DDE4EE")
+        dock_view.setProperty("dockTextColor", "#09090B")
+        self.assertEqual(dock_view.property("dockTextColor").name().upper(), "#09090B")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            wall = t / "blue.png"
+            Image.new("RGB", (320, 180), (20, 60, 130)).save(wall)
+            sddm = StagedSettingsModel(state_file=t / "sddm.json")
+            hypr = HyprlockSettingsModel(
+                sddm,
+                hypr_json=t / "hypr.json",
+                watch_json=t / "watch.json",
+                include_file=t / "depthlock.conf",
+                main_file=t / "hyprlock.conf",
+            )
+            hypr.syncWithSddm = True
+            neutral_conf = hypr.render_include_conf()
+            self.assertIn("inner_color = rgba(17, 17, 20, 0.72)", neutral_conf)
+
+            sddm.selectedWallpaper = str(wall)
+            sddm.dockTintMode = "auto"
+            tinted_conf = hypr.render_include_conf()
+            self.assertNotIn("inner_color = rgba(17, 17, 20, 0.72)", tinted_conf)
+
+            detector = ThemeDetector()
+            gallery = GalleryModel(default_dir=t)
+            bridge = ProcessorBridge(sddm_cache_root=t / "sddm-cache")
+            coord = SddmApplyCoordinator(sddm_cache_root=t / "sddm-cache", shared_cache_root=t / "shared")
+            ui_prefs = UiPreferencesModel(prefs_file=t / "ui.json")
+            perf = PerfMonitor()
+            gui_engine = create_engine(
+                self.app,
+                detector,
+                sddm,
+                gallery_model=gallery,
+                processor_bridge=bridge,
+                sddm_apply=coord,
+                ui_prefs=ui_prefs,
+                hyprlock_model=hypr,
+                perf_monitor=perf,
+            )
+            win = gui_engine.rootObjects()[0]
+            try:
+                win.setProperty("currentPage", 2)
+                self.app.processEvents()
+
+                def walk(o, out=None, seen=None):
+                    if out is None:
+                        out, seen = [], set()
+                    if id(o) in seen:
+                        return out
+                    seen.add(id(o))
+                    out.append(o)
+                    for c in o.children():
+                        walk(c, out, seen)
+                    if hasattr(o, "childItems"):
+                        for c in o.childItems():
+                            walk(c, out, seen)
+                    return out
+
+                note = next(o for o in walk(win) if o.objectName() == "dockTintContrastNote")
+                self.assertTrue(note.property("visible"))
+                sddm.dockTintMode = "neutral"
+                self.app.processEvents()
+                self.assertFalse(note.property("visible"))
+            finally:
+                win.close()
+                del gui_engine
+                self.app.processEvents()
 
 
 

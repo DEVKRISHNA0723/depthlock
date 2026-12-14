@@ -228,6 +228,98 @@
       "helper_allowed": true,
       "omit_when_default": true
     },
+    "DockTintMode": {
+      "state_key": "dockTintMode",
+      "sddm_key": "DockTintMode",
+      "type": "enum",
+      "allowed": [
+        "neutral",
+        "auto",
+        "custom"
+      ],
+      "default": "neutral",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockCustomColor": {
+      "state_key": "dockCustomColor",
+      "sddm_key": "DockCustomColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#1E293B",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockBgColor": {
+      "state_key": "dockBgColor",
+      "sddm_key": "DockBgColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#0D0E12",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockTextColor": {
+      "state_key": "dockTextColor",
+      "sddm_key": "DockTextColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#F4F4F5",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockMutedTextColor": {
+      "state_key": "dockMutedTextColor",
+      "sddm_key": "DockMutedTextColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#A1A1AA",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockBorderColor": {
+      "state_key": "dockBorderColor",
+      "sddm_key": "DockBorderColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#24FFFFFF",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockFieldBgColor": {
+      "state_key": "dockFieldBgColor",
+      "sddm_key": "DockFieldBgColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#14FFFFFF",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockAccentColor": {
+      "state_key": "dockAccentColor",
+      "sddm_key": "DockAccentColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#B7CEF1",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
     "DockOpacity": {
       "state_key": "dockOpacity",
       "sddm_key": "DockOpacity",

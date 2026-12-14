@@ -15,6 +15,16 @@ PRODUCTION_THEME_DIR = Path("/usr/share/sddm/themes/depthlock")
 PRODUCTION_KEY_SPECS_PATH = Path("/usr/local/libexec/depthlock-key-specs.json")
 SUPPORTED_SCHEMA_VERSION = 1
 MAX_STDIN_BYTES = 16 * 1024
+NEUTRAL_REMOVED_DOCK_KEYS = frozenset(
+    {
+        "DockBgColor",
+        "DockTextColor",
+        "DockMutedTextColor",
+        "DockBorderColor",
+        "DockFieldBgColor",
+        "DockAccentColor",
+    }
+)
 
 
 def resolve_theme_dir() -> Path:
@@ -140,16 +150,19 @@ def validate_payload(raw: Any, schema: dict[str, Any] | None = None) -> dict[str
     return validated
 
 
-def merge_theme_conf_user(existing_text: str, updates: dict[str, str]) -> str:
+def merge_theme_conf_user(
+    existing_text: str, updates: dict[str, str], remove_keys: set[str] | frozenset[str] = ()
+) -> str:
     lines = existing_text.splitlines()
     out_lines: list[str] = []
     in_general = False
     saw_general = False
     written_keys: set[str] = set()
+    removals = set(remove_keys)
 
     def _flush_missing_keys() -> None:
         for k, v in updates.items():
-            if k not in written_keys:
+            if k not in written_keys and k not in removals:
                 out_lines.append(f"{k}={v}")
                 written_keys.add(k)
 
@@ -167,6 +180,8 @@ def merge_theme_conf_user(existing_text: str, updates: dict[str, str]) -> str:
 
         if in_general and stripped and not stripped.startswith("#") and not stripped.startswith(";") and "=" in line:
             key = line.split("=", 1)[0].strip()
+            if key in removals:
+                continue
             if key in updates:
                 out_lines.append(f"{key}={updates[key]}")
                 written_keys.add(key)
@@ -200,7 +215,10 @@ def apply_config_updates(theme_dir: Path, updates: dict[str, str]) -> Path:
             raise RuntimeError(f"Target is not a regular file: {target}")
         existing_text = target.read_text(encoding="utf-8")
 
-    merged = merge_theme_conf_user(existing_text, updates)
+    remove_keys: frozenset[str] = (
+        NEUTRAL_REMOVED_DOCK_KEYS if updates.get("DockTintMode") == "neutral" else frozenset()
+    )
+    merged = merge_theme_conf_user(existing_text, updates, remove_keys=remove_keys)
 
     tmp_path: Path | None = None
     try:

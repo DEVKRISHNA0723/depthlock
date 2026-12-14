@@ -18,6 +18,12 @@ ScrollView {
         { name: "Soft", desc: "Rounded translucent card with medium clock" }
     ]
 
+    readonly property var dockTintModes: [
+        { label: "Neutral", value: "neutral" },
+        { label: "Auto", value: "auto" },
+        { label: "Custom", value: "custom" }
+    ]
+
     Item {
         width: page.availableWidth
         implicitHeight: centerColumn.implicitHeight + page.tokens.spaceLg * 2
@@ -80,11 +86,70 @@ ScrollView {
                 subtitle: "Highlight color, translucent surface opacity, corner roundness, and bottom offset."
                 showRestoreDefaults: true
                 onRestoreDefaultsRequested: settingsModel.resetSection([
+                    "dockTintMode",
+                    "dockCustomColor",
                     "accentColor",
                     "dockOpacity",
                     "dockRadius",
                     "dockBottomMargin"
                 ])
+
+                ControlRow {
+                    tokens: page.tokens
+                    label: "Dock tint"
+                    helperText: "Neutral keeps the default dark glass. Auto tints from the wallpaper with >= 4.5:1 contrast."
+                    canReset: settingsModel.dockTintMode !== settingsModel.keySpecs.dockTintMode["default"]
+                    onResetRequested: settingsModel.resetField("dockTintMode")
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: page.tokens.spaceXs
+
+                        Repeater {
+                            model: page.dockTintModes
+                            delegate: MinimalButton {
+                                required property var modelData
+                                tokens: page.tokens
+                                text: modelData.label
+                                size: "sm"
+                                variant: settingsModel.dockTintMode === modelData.value ? "primary" : "secondary"
+                                Layout.fillWidth: true
+                                onClicked: settingsModel.dockTintMode = modelData.value
+                            }
+                        }
+                    }
+                }
+
+                ControlRow {
+                    tokens: page.tokens
+                    visible: settingsModel.dockTintMode === "custom"
+                    label: "Custom tint color"
+                    helperText: "Use #RRGGBB or #AARRGGBB hex format; contrast is automatically enforced."
+                    errorText: settingsModel.validationErrors.dockCustomColor || ""
+                    canReset: settingsModel.dockCustomColor.toUpperCase() !== settingsModel.keySpecs.dockCustomColor["default"]
+                    onResetRequested: settingsModel.resetField("dockCustomColor")
+
+                    ColorPickerField {
+                        tokens: page.tokens
+                        Layout.fillWidth: true
+                        value: settingsModel.dockCustomColor
+                        errorText: settingsModel.validationErrors.dockCustomColor || ""
+                        onColorEdited: function(v) { settingsModel.dockCustomColor = v }
+                    }
+                }
+
+                Label {
+                    objectName: "dockTintContrastNote"
+                    visible: settingsModel.dockTintMode !== "neutral"
+                    text: settingsModel.dockTintWasAdjusted
+                        ? "Tint brightness was adjusted to guarantee >= 4.5:1 text contrast on the translucent dock."
+                        : "Resolved dock palette enforces >= 4.5:1 text contrast over both the glass and wallpaper."
+                    color: tokens.textMuted
+                    font.family: tokens.sansFont
+                    font.pixelSize: tokens.fontXs
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
 
                 ControlRow {
                     tokens: page.tokens

@@ -17,6 +17,13 @@ Item {
     property bool showSessionSelector: true
     property bool showPowerButtons: true
     property bool showPasswordToggle: true
+    property string dockTintMode: "neutral"
+    property color dockBgColor: "#0D0E12"
+    property color dockTextColor: "#F4F4F5"
+    property color dockMutedTextColor: "#A1A1AA"
+    property color dockBorderColor: "#24FFFFFF"
+    property color dockFieldBgColor: "#14FFFFFF"
+    property color dockAccentColor: "#B7CEF1"
 
     // Data models (generic list/QAbstractItemModel with a `name` role)
     property var userModel: null
@@ -69,8 +76,29 @@ Item {
         loginRequested(user, passwordField.text, sessionSelect.currentIndex)
     }
 
-    readonly property color _accentHighlight: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.22)
-    readonly property color _loginLabelColor: (0.299 * accentColor.r + 0.587 * accentColor.g + 0.114 * accentColor.b) > 0.58
+    readonly property bool _neutralTint: dockTintMode === "neutral"
+    readonly property color _effectiveAccent: _neutralTint ? accentColor : dockAccentColor
+    readonly property color _effectiveBgColor: _neutralTint
+        ? Qt.rgba(13 / 255, 14 / 255, 18 / 255, dockView.dockOpacity)
+        : Qt.rgba(dockBgColor.r, dockBgColor.g, dockBgColor.b, dockView.dockOpacity)
+    readonly property color _effectiveTextColor: _neutralTint ? "#F4F4F5" : dockTextColor
+    readonly property color _effectiveMutedTextColor: _neutralTint ? "#A1A1AA" : dockMutedTextColor
+    readonly property color _effectiveSecondaryTextColor: _neutralTint ? "#D4D4D8" : dockTextColor
+    readonly property color _effectivePlaceholderColor: _neutralTint ? "#71717A" : dockMutedTextColor
+    readonly property color _effectiveBorderColor: _neutralTint ? "#24FFFFFF" : dockBorderColor
+    readonly property color _effectiveFieldBgColor: _neutralTint ? "#14FFFFFF" : dockFieldBgColor
+    readonly property color _effectiveFieldHoverBgColor: _neutralTint
+        ? "#1CFFFFFF"
+        : Qt.rgba(dockFieldBgColor.r, dockFieldBgColor.g, dockFieldBgColor.b, Math.min(1.0, dockFieldBgColor.a + 0.08))
+    readonly property color _effectiveComboBgColor: _neutralTint ? "#12FFFFFF" : dockFieldBgColor
+    readonly property color _effectiveComboHoverBgColor: _neutralTint
+        ? "#1FFFFFFF"
+        : Qt.rgba(dockFieldBgColor.r, dockFieldBgColor.g, dockFieldBgColor.b, Math.min(1.0, dockFieldBgColor.a + 0.10))
+    readonly property color _effectivePopupBgColor: _neutralTint
+        ? "#F2141518"
+        : Qt.rgba(dockBgColor.r, dockBgColor.g, dockBgColor.b, 0.95)
+    readonly property color _accentHighlight: Qt.rgba(_effectiveAccent.r, _effectiveAccent.g, _effectiveAccent.b, 0.22)
+    readonly property color _loginLabelColor: (0.299 * _effectiveAccent.r + 0.587 * _effectiveAccent.g + 0.114 * _effectiveAccent.b) > 0.58
         ? "#09090B"
         : "#F4F4F5"
 
@@ -108,8 +136,8 @@ Item {
             Layout.fillWidth: true
             implicitHeight: cardContent.implicitHeight + 28
             radius: dockView.dockRadius
-            color: Qt.rgba(13 / 255, 14 / 255, 18 / 255, dockView.dockOpacity)
-            border.color: "#24FFFFFF"
+            color: dockView._effectiveBgColor
+            border.color: dockView._effectiveBorderColor
             border.width: 1
 
             Rectangle {
@@ -120,7 +148,7 @@ Item {
                 anchors.leftMargin: 16
                 anchors.rightMargin: 16
                 height: 1
-                color: "#16FFFFFF"
+                color: dockView._neutralTint ? "#16FFFFFF" : dockView._effectiveBorderColor
             }
 
             ColumnLayout {
@@ -147,14 +175,17 @@ Item {
                         font.pixelSize: 13
 
                         indicator: Canvas {
+                            id: userIndicator
                             x: userSelect.width - width - 10
                             y: userSelect.topPadding + (userSelect.availableHeight - height) / 2
                             width: 12
                             height: 12
+                            property color strokeColor: dockView._effectiveMutedTextColor
+                            onStrokeColorChanged: requestPaint()
                             onPaint: {
                                 var ctx = getContext("2d")
                                 ctx.reset()
-                                ctx.strokeStyle = "#A1A1AA"
+                                ctx.strokeStyle = String(strokeColor)
                                 ctx.lineWidth = 1.4
                                 ctx.lineCap = "round"
                                 ctx.lineJoin = "round"
@@ -171,17 +202,17 @@ Item {
                             rightPadding: 26
                             text: userSelect.displayText
                             font: userSelect.font
-                            color: "#F4F4F5"
+                            color: dockView._effectiveTextColor
                             verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
                         }
 
                         background: Rectangle {
                             radius: 9
-                            color: userSelect.hovered || userSelect.activeFocus ? "#1FFFFFFF" : "#12FFFFFF"
+                            color: userSelect.hovered || userSelect.activeFocus ? dockView._effectiveComboHoverBgColor : dockView._effectiveComboBgColor
                             border.color: userSelect.activeFocus
-                                ? dockView.accentColor
-                                : (userSelect.hovered ? "#2EFFFFFF" : "#1CFFFFFF")
+                                ? dockView._effectiveAccent
+                                : (userSelect.hovered ? dockView._effectiveBorderColor : (dockView._neutralTint ? "#1CFFFFFF" : dockView._effectiveBorderColor))
                             border.width: 1
 
                             Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
@@ -193,7 +224,7 @@ Item {
                             height: 30
                             contentItem: Text {
                                 text: model.name
-                                color: highlighted ? "#F4F4F5" : "#D4D4D8"
+                                color: highlighted ? dockView._effectiveTextColor : dockView._effectiveSecondaryTextColor
                                 font.family: dockView.fontFamily
                                 font.pixelSize: 13
                                 verticalAlignment: Text.AlignVCenter
@@ -219,8 +250,8 @@ Item {
                             }
                             background: Rectangle {
                                 radius: 10
-                                color: "#F2141518"
-                                border.color: "#28FFFFFF"
+                                color: dockView._effectivePopupBgColor
+                                border.color: dockView._neutralTint ? "#28FFFFFF" : dockView._effectiveBorderColor
                                 border.width: 1
                             }
                         }
@@ -242,14 +273,17 @@ Item {
                         font.pixelSize: 13
 
                         indicator: Canvas {
+                            id: sessionIndicator
                             x: sessionSelect.width - width - 10
                             y: sessionSelect.topPadding + (sessionSelect.availableHeight - height) / 2
                             width: 12
                             height: 12
+                            property color strokeColor: dockView._effectiveMutedTextColor
+                            onStrokeColorChanged: requestPaint()
                             onPaint: {
                                 var ctx = getContext("2d")
                                 ctx.reset()
-                                ctx.strokeStyle = "#A1A1AA"
+                                ctx.strokeStyle = String(strokeColor)
                                 ctx.lineWidth = 1.4
                                 ctx.lineCap = "round"
                                 ctx.lineJoin = "round"
@@ -266,17 +300,17 @@ Item {
                             rightPadding: 26
                             text: sessionSelect.displayText
                             font: sessionSelect.font
-                            color: "#D4D4D8"
+                            color: dockView._effectiveSecondaryTextColor
                             verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
                         }
 
                         background: Rectangle {
                             radius: 9
-                            color: sessionSelect.hovered || sessionSelect.activeFocus ? "#1FFFFFFF" : "#12FFFFFF"
+                            color: sessionSelect.hovered || sessionSelect.activeFocus ? dockView._effectiveComboHoverBgColor : dockView._effectiveComboBgColor
                             border.color: sessionSelect.activeFocus
-                                ? dockView.accentColor
-                                : (sessionSelect.hovered ? "#2EFFFFFF" : "#1CFFFFFF")
+                                ? dockView._effectiveAccent
+                                : (sessionSelect.hovered ? dockView._effectiveBorderColor : (dockView._neutralTint ? "#1CFFFFFF" : dockView._effectiveBorderColor))
                             border.width: 1
 
                             Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
@@ -288,7 +322,7 @@ Item {
                             height: 30
                             contentItem: Text {
                                 text: model.name
-                                color: highlighted ? "#F4F4F5" : "#D4D4D8"
+                                color: highlighted ? dockView._effectiveTextColor : dockView._effectiveSecondaryTextColor
                                 font.family: dockView.fontFamily
                                 font.pixelSize: 13
                                 verticalAlignment: Text.AlignVCenter
@@ -314,8 +348,8 @@ Item {
                             }
                             background: Rectangle {
                                 radius: 10
-                                color: "#F2141518"
-                                border.color: "#28FFFFFF"
+                                color: dockView._effectivePopupBgColor
+                                border.color: dockView._neutralTint ? "#28FFFFFF" : dockView._effectiveBorderColor
                                 border.width: 1
                             }
                         }
@@ -338,9 +372,9 @@ Item {
                         hoverEnabled: true
                         echoMode: dockView.showPassword ? TextInput.Normal : TextInput.Password
                         placeholderText: dockView.passwordPlaceholder
-                        placeholderTextColor: "#71717A"
-                        color: "#F4F4F5"
-                        selectionColor: dockView.accentColor
+                        placeholderTextColor: dockView._effectivePlaceholderColor
+                        color: dockView._effectiveTextColor
+                        selectionColor: dockView._effectiveAccent
                         selectedTextColor: dockView._loginLabelColor
                         font.family: dockView.fontFamily
                         font.pixelSize: 14
@@ -349,10 +383,10 @@ Item {
 
                         background: Rectangle {
                             radius: 10
-                            color: passwordField.activeFocus ? "#1CFFFFFF" : "#14FFFFFF"
+                            color: passwordField.activeFocus ? dockView._effectiveFieldHoverBgColor : dockView._effectiveFieldBgColor
                             border.color: passwordField.activeFocus
-                                ? dockView.accentColor
-                                : (passwordField.hovered ? "#30FFFFFF" : "#22FFFFFF")
+                                ? dockView._effectiveAccent
+                                : (passwordField.hovered ? dockView._effectiveBorderColor : (dockView._neutralTint ? "#22FFFFFF" : dockView._effectiveBorderColor))
                             border.width: passwordField.activeFocus ? 1.5 : 1
 
                             Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
@@ -377,7 +411,7 @@ Item {
 
                             contentItem: Text {
                                 text: dockView.showPassword ? "Hide" : "Show"
-                                color: togglePasswordBtn.hovered ? "#F4F4F5" : "#A1A1AA"
+                                color: togglePasswordBtn.hovered ? dockView._effectiveTextColor : dockView._effectiveMutedTextColor
                                 font.family: dockView.fontFamily
                                 font.pixelSize: 11
                                 font.weight: Font.Medium
@@ -387,7 +421,7 @@ Item {
 
                             background: Rectangle {
                                 radius: 7
-                                color: togglePasswordBtn.hovered ? "#22FFFFFF" : "transparent"
+                                color: togglePasswordBtn.hovered ? dockView._effectiveFieldHoverBgColor : "transparent"
 
                                 Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
                             }
@@ -420,12 +454,12 @@ Item {
                         background: Rectangle {
                             radius: 10
                             color: loginButton.down
-                                ? Qt.darker(dockView.accentColor, 1.12)
+                                ? Qt.darker(dockView._effectiveAccent, 1.12)
                                 : (loginButton.hovered || loginButton.activeFocus
-                                    ? Qt.lighter(dockView.accentColor, 1.07)
-                                    : dockView.accentColor)
+                                    ? Qt.lighter(dockView._effectiveAccent, 1.07)
+                                    : dockView._effectiveAccent)
                             border.width: loginButton.activeFocus ? 1.5 : 1
-                            border.color: loginButton.activeFocus ? "#F4F4F5" : "#24FFFFFF"
+                            border.color: loginButton.activeFocus ? dockView._effectiveTextColor : dockView._effectiveBorderColor
 
                             Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
                         }
@@ -450,7 +484,7 @@ Item {
 
                         contentItem: Text {
                             text: shutdownBtn.text
-                            color: shutdownBtn.hovered || shutdownBtn.activeFocus ? "#F4F4F5" : "#A1A1AA"
+                            color: shutdownBtn.hovered || shutdownBtn.activeFocus ? dockView._effectiveTextColor : dockView._effectiveMutedTextColor
                             font.family: dockView.fontFamily
                             font.pixelSize: 12
                             font.weight: Font.Medium
@@ -463,9 +497,9 @@ Item {
                             radius: 7
                             implicitHeight: 26
                             implicitWidth: 78
-                            color: shutdownBtn.hovered || shutdownBtn.activeFocus ? "#1EFFFFFF" : "transparent"
+                            color: shutdownBtn.hovered || shutdownBtn.activeFocus ? dockView._effectiveFieldHoverBgColor : "transparent"
                             border.width: 1
-                            border.color: shutdownBtn.hovered || shutdownBtn.activeFocus ? "#24FFFFFF" : "transparent"
+                            border.color: shutdownBtn.hovered || shutdownBtn.activeFocus ? dockView._effectiveBorderColor : "transparent"
 
                             Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
                             Behavior on border.color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
@@ -484,7 +518,7 @@ Item {
 
                         contentItem: Text {
                             text: rebootBtn.text
-                            color: rebootBtn.hovered || rebootBtn.activeFocus ? "#F4F4F5" : "#A1A1AA"
+                            color: rebootBtn.hovered || rebootBtn.activeFocus ? dockView._effectiveTextColor : dockView._effectiveMutedTextColor
                             font.family: dockView.fontFamily
                             font.pixelSize: 12
                             font.weight: Font.Medium
@@ -497,9 +531,9 @@ Item {
                             radius: 7
                             implicitHeight: 26
                             implicitWidth: 74
-                            color: rebootBtn.hovered || rebootBtn.activeFocus ? "#1EFFFFFF" : "transparent"
+                            color: rebootBtn.hovered || rebootBtn.activeFocus ? dockView._effectiveFieldHoverBgColor : "transparent"
                             border.width: 1
-                            border.color: rebootBtn.hovered || rebootBtn.activeFocus ? "#24FFFFFF" : "transparent"
+                            border.color: rebootBtn.hovered || rebootBtn.activeFocus ? dockView._effectiveBorderColor : "transparent"
 
                             Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
                             Behavior on border.color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
@@ -518,7 +552,7 @@ Item {
 
                         contentItem: Text {
                             text: suspendBtn.text
-                            color: suspendBtn.hovered || suspendBtn.activeFocus ? "#F4F4F5" : "#A1A1AA"
+                            color: suspendBtn.hovered || suspendBtn.activeFocus ? dockView._effectiveTextColor : dockView._effectiveMutedTextColor
                             font.family: dockView.fontFamily
                             font.pixelSize: 12
                             font.weight: Font.Medium
@@ -531,9 +565,9 @@ Item {
                             radius: 7
                             implicitHeight: 26
                             implicitWidth: 74
-                            color: suspendBtn.hovered || suspendBtn.activeFocus ? "#1EFFFFFF" : "transparent"
+                            color: suspendBtn.hovered || suspendBtn.activeFocus ? dockView._effectiveFieldHoverBgColor : "transparent"
                             border.width: 1
-                            border.color: suspendBtn.hovered || suspendBtn.activeFocus ? "#24FFFFFF" : "transparent"
+                            border.color: suspendBtn.hovered || suspendBtn.activeFocus ? dockView._effectiveBorderColor : "transparent"
 
                             Behavior on color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }
                             Behavior on border.color { ColorAnimation { duration: 135; easing.type: Easing.OutCubic } }

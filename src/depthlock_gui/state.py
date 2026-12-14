@@ -11,6 +11,7 @@ from PyQt6.QtCore import QObject, QUrl, QVariant, pyqtProperty, pyqtSignal, pyqt
 from PyQt6.QtGui import QGuiApplication
 
 from depthlock.publisher import DEFAULT_SHARED_CACHE_DIR, _sha256_file
+from depthlock_gui.dock_tint import NEUTRAL_DOCK_PALETTE, resolve_dock_palette
 from depthlock_gui.gallery_model import is_supported_image
 from depthlock_gui.key_specs import (
     KEY_SPECS,
@@ -30,6 +31,38 @@ DRIFT_MESSAGE = "The published SDDM wallpaper does not match the selected one. P
 APPEARANCE_KEYS = tuple(
     str(spec["state_key"])
     for spec in get_helper_sddm_specs().values()
+)
+
+RESOLVED_DOCK_COLOR_STATE_KEYS = (
+    "dockBgColor",
+    "dockTextColor",
+    "dockMutedTextColor",
+    "dockBorderColor",
+    "dockFieldBgColor",
+    "dockAccentColor",
+)
+
+RESOLVED_DOCK_COLOR_SDDM_KEYS = frozenset(
+    {
+        "DockBgColor",
+        "DockTextColor",
+        "DockMutedTextColor",
+        "DockBorderColor",
+        "DockFieldBgColor",
+        "DockAccentColor",
+    }
+)
+
+DOCK_TINT_TRIGGER_KEYS = frozenset(
+    {
+        "dockTintMode",
+        "dockCustomColor",
+        "dockOpacity",
+        "selectedWallpaper",
+        "outputWidth",
+        "outputHeight",
+        "accentColor",
+    }
 )
 
 KNOWN_TIME_PRESETS: dict[str, tuple[str, bool, bool]] = {
@@ -239,9 +272,14 @@ class StagedSettingsModel(QObject):
         self._drift_message = ""
         self._perf_monitor: Any = None
         self._sddm_user_keys: set[str] = set()
+        self._dock_tint_was_adjusted: bool = False
         self._key_specs_variant = QVariant(STATE_KEY_SPECS)
         self._load_state_file()
         self._reconcile_sddm_theme()
+        if self._staged.get("dockTintMode", "neutral") == "neutral":
+            for dk, dv in NEUTRAL_DOCK_PALETTE.items():
+                self._applied[dk] = dv
+                self._staged[dk] = dv
         self._reconcile_shared_cache()
         self._recompute_validation(emit_signal=False)
 
@@ -781,6 +819,52 @@ class StagedSettingsModel(QObject):
     def showPasswordToggle(self, value: bool) -> None:
         self._update_field("showPasswordToggle", bool(value))
 
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockTintMode(self) -> str:
+        return str(self._staged["dockTintMode"])
+
+    @dockTintMode.setter
+    def dockTintMode(self, value: str) -> None:
+        ok, norm = clamp_or_normalize_state_value("dockTintMode", value)
+        if ok:
+            self._update_field("dockTintMode", norm)
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockCustomColor(self) -> str:
+        return str(self._staged["dockCustomColor"])
+
+    @dockCustomColor.setter
+    def dockCustomColor(self, value: str) -> None:
+        self._update_field("dockCustomColor", value)
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockBgColor(self) -> str:
+        return str(self._staged["dockBgColor"])
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockTextColor(self) -> str:
+        return str(self._staged["dockTextColor"])
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockMutedTextColor(self) -> str:
+        return str(self._staged["dockMutedTextColor"])
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockBorderColor(self) -> str:
+        return str(self._staged["dockBorderColor"])
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockFieldBgColor(self) -> str:
+        return str(self._staged["dockFieldBgColor"])
+
+    @pyqtProperty(str, notify=stagedChanged)
+    def dockAccentColor(self) -> str:
+        return str(self._staged["dockAccentColor"])
+
+    @pyqtProperty(bool, notify=stagedChanged)
+    def dockTintWasAdjusted(self) -> bool:
+        return self._dock_tint_was_adjusted
+
     @pyqtProperty(int, notify=stagedChanged)
     def outputWidth(self) -> int:
         return int(self._staged["outputWidth"])
@@ -870,10 +954,26 @@ class StagedSettingsModel(QObject):
     def set_perf_monitor(self, monitor: Any) -> None:
         self._perf_monitor = monitor
 
+    def _recompute_dock_palette(self) -> None:
+        palette = resolve_dock_palette(
+            mode=str(self._staged.get("dockTintMode", "neutral")),
+            wallpaper_path=str(self._staged.get("selectedWallpaper", "")),
+            custom_color=str(self._staged.get("dockCustomColor", "#1E293B")),
+            dock_opacity=float(self._staged.get("dockOpacity", 0.85)),
+            output_width=int(self._staged.get("outputWidth", 1920)),
+            output_height=int(self._staged.get("outputHeight", 1080)),
+            accent_color=str(self._staged.get("accentColor", "#B7CEF1")),
+        )
+        for key in RESOLVED_DOCK_COLOR_STATE_KEYS:
+            self._staged[key] = str(palette[key])
+        self._dock_tint_was_adjusted = bool(palette.get("adjusted", False))
+
     def _update_field(self, key: str, value: Any) -> None:
         if self._staged.get(key) == value:
             return
         self._staged[key] = value
+        if key in DOCK_TINT_TRIGGER_KEYS:
+            self._recompute_dock_palette()
         if self._perf_monitor is not None:
             self._perf_monitor.record_state_write()
         self._emit_all_changed()
@@ -952,6 +1052,8 @@ class StagedSettingsModel(QObject):
                         self._staged[synced_key] = deepcopy(DEFAULT_SETTINGS[synced_key])
                         changed = True
         if changed:
+            if any(str(k) in DOCK_TINT_TRIGGER_KEYS for k in state_keys):
+                self._recompute_dock_palette()
             self._emit_all_changed()
             self._set_status("Section defaults staged")
 
@@ -969,6 +1071,8 @@ class StagedSettingsModel(QObject):
             self._staged["datePosition"] = "above"
             changed = True
         if changed:
+            if any(k in DOCK_TINT_TRIGGER_KEYS for k in preset):
+                self._recompute_dock_palette()
             self._emit_all_changed()
             self._set_status(f"Applied {preset_name} preset")
 
@@ -984,6 +1088,7 @@ class StagedSettingsModel(QObject):
             self._staged["outputHeight"] = h
             changed = True
         if changed:
+            self._recompute_dock_palette()
             self._emit_all_changed()
             self._set_status("Unsaved changes")
 
@@ -994,11 +1099,20 @@ class StagedSettingsModel(QObject):
     @pyqtSlot(result="QVariantMap")
     def appearancePayload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {}
+        is_neutral = self._staged.get("dockTintMode", "neutral") == "neutral"
+        has_stale_resolved = any(k in self._sddm_user_keys for k in RESOLVED_DOCK_COLOR_SDDM_KEYS)
         for sddm_key, spec in get_helper_sddm_specs().items():
+            if is_neutral and sddm_key in RESOLVED_DOCK_COLOR_SDDM_KEYS:
+                continue
             state_key = str(spec["state_key"])
             val = self._staged[state_key]
             if spec.get("type") == "bool":
                 val = bool(val)
+            if sddm_key == "DockTintMode" and is_neutral:
+                if "DockTintMode" not in self._sddm_user_keys and not has_stale_resolved:
+                    continue
+                payload[sddm_key] = val
+                continue
             if is_omit_when_default(sddm_key):
                 default_val = spec.get("default")
                 if spec.get("type") == "float" and isinstance(val, (int, float)) and isinstance(default_val, (int, float)):
@@ -1041,6 +1155,8 @@ class StagedSettingsModel(QObject):
             self._drift_message = ""
             written_keys = set(self.appearancePayload().keys())
             self._sddm_user_keys |= written_keys
+            if self._staged.get("dockTintMode", "neutral") == "neutral":
+                self._sddm_user_keys -= RESOLVED_DOCK_COLOR_SDDM_KEYS
             self._applied = deepcopy(self._staged)
             self.save_state_file()
             if was_republish:
@@ -1064,12 +1180,14 @@ class StagedSettingsModel(QObject):
         if not self._is_dirty():
             return
         self._staged = deepcopy(self._applied)
+        self._dock_tint_was_adjusted = False
         self._emit_all_changed()
         self._set_status(self._drift_message if self._needs_republish else "Reverted staged changes")
 
     @pyqtSlot()
     def restoreDefaults(self) -> None:
         self._staged = deepcopy(DEFAULT_SETTINGS)
+        self._dock_tint_was_adjusted = False
         self._emit_all_changed()
         if self._is_dirty():
             self._set_status("Defaults staged")

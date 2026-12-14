@@ -66,6 +66,16 @@ Item {
     readonly property bool showSessionSelector: _cfgBool(config.ShowSessionSelector, true)
     readonly property bool showPowerButtons: _cfgBool(config.ShowPowerButtons, true)
     readonly property bool showPasswordToggle: _cfgBool(config.ShowPasswordToggle, true)
+    readonly property string dockTintMode: {
+        var m = String(config.DockTintMode || "neutral").toLowerCase()
+        return (m === "auto" || m === "custom") ? m : "neutral"
+    }
+    readonly property color dockBgColor: dockTintMode !== "neutral" && config.DockBgColor && config.DockBgColor !== "" ? config.DockBgColor : "#0D0E12"
+    readonly property color dockTextColor: dockTintMode !== "neutral" && config.DockTextColor && config.DockTextColor !== "" ? config.DockTextColor : "#F4F4F5"
+    readonly property color dockMutedTextColor: dockTintMode !== "neutral" && config.DockMutedTextColor && config.DockMutedTextColor !== "" ? config.DockMutedTextColor : "#A1A1AA"
+    readonly property color dockBorderColor: dockTintMode !== "neutral" && config.DockBorderColor && config.DockBorderColor !== "" ? config.DockBorderColor : "#24FFFFFF"
+    readonly property color dockFieldBgColor: dockTintMode !== "neutral" && config.DockFieldBgColor && config.DockFieldBgColor !== "" ? config.DockFieldBgColor : "#14FFFFFF"
+    readonly property color dockAccentColor: dockTintMode !== "neutral" && config.DockAccentColor && config.DockAccentColor !== "" ? config.DockAccentColor : (config.AccentColor && config.AccentColor !== "" ? config.AccentColor : "#B7CEF1")
 
     Rectangle {
         id: fallbackBackdrop
@@ -160,6 +170,13 @@ Item {
         showSessionSelector: root.showSessionSelector
         showPowerButtons: root.showPowerButtons
         showPasswordToggle: root.showPasswordToggle
+        dockTintMode: root.dockTintMode
+        dockBgColor: root.dockBgColor
+        dockTextColor: root.dockTextColor
+        dockMutedTextColor: root.dockMutedTextColor
+        dockBorderColor: root.dockBorderColor
+        dockFieldBgColor: root.dockFieldBgColor
+        dockAccentColor: root.dockAccentColor
     }
 
     Component.onCompleted: {

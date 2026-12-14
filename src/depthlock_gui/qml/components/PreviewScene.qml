@@ -300,6 +300,13 @@ Rectangle {
             showSessionSelector: settingsModel.showSessionSelector
             showPowerButtons: settingsModel.showPowerButtons
             showPasswordToggle: settingsModel.showPasswordToggle
+            dockTintMode: settingsModel.dockTintMode
+            dockBgColor: settingsModel.dockBgColor
+            dockTextColor: settingsModel.dockTextColor
+            dockMutedTextColor: settingsModel.dockMutedTextColor
+            dockBorderColor: settingsModel.dockBorderColor
+            dockFieldBgColor: settingsModel.dockFieldBgColor
+            dockAccentColor: settingsModel.dockAccentColor
             onDockOpacityChanged: viewportFrame._markSceneUpdate()
             onDockRadiusChanged: viewportFrame._markSceneUpdate()
             onYChanged: viewportFrame._markSceneUpdate()

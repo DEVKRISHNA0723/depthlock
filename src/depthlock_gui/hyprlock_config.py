@@ -471,7 +471,22 @@ class HyprlockSettingsModel(QObject):
         font_family = self._sddm.fontFamily if use_sync else self.fontFamily
         clock_color = hex_to_hyprlock_rgba(self._sddm.clockColor if use_sync else self.clockColor)
         date_color = hex_to_hyprlock_rgba(self._sddm.dateColor if use_sync else self.dateColor, "rgba(245, 245, 250, 0.90)")
-        accent_color = hex_to_hyprlock_rgba(self._sddm.accentColor if use_sync else self.accentColor, "rgba(183, 206, 241, 0.75)")
+        accent_color = hex_to_hyprlock_rgba(
+            (self._sddm.dockAccentColor if (use_sync and self._sddm.dockTintMode != "neutral") else (self._sddm.accentColor if use_sync else self.accentColor)),
+            "rgba(183, 206, 241, 0.75)",
+        )
+        if use_sync and self._sddm.dockTintMode != "neutral":
+            bg_hex = str(self._sddm.dockBgColor).lstrip("#")
+            if len(bg_hex) == 8:
+                bg_hex = bg_hex[2:]
+            if len(bg_hex) == 6:
+                input_inner_color = f"rgba({int(bg_hex[0:2], 16)}, {int(bg_hex[2:4], 16)}, {int(bg_hex[4:6], 16)}, {self._sddm.dockOpacity:.2f})"
+            else:
+                input_inner_color = "rgba(17, 17, 20, 0.72)"
+            input_font_color = hex_to_hyprlock_rgba(self._sddm.dockTextColor, "rgba(244, 244, 245, 1.0)")
+        else:
+            input_inner_color = "rgba(17, 17, 20, 0.72)"
+            input_font_color = "rgba(244, 244, 245, 1.0)"
         if use_sync:
             _, time_expr = TIME_PRESET_MAP[self._sddm.timeFormat]
             _, date_strftime = DATE_PRESET_MAP[self._sddm.dateFormat]
@@ -645,8 +660,8 @@ class HyprlockSettingsModel(QObject):
             "    dots_size = 0.2\n"
             "    dots_spacing = 0.3\n"
             f"    outer_color = {accent_color}\n"
-            "    inner_color = rgba(17, 17, 20, 0.72)\n"
-            "    font_color = rgba(244, 244, 245, 1.0)\n"
+            f"    inner_color = {input_inner_color}\n"
+            f"    font_color = {input_font_color}\n"
             f"    check_color = {accent_color}\n"
             "    fail_color = rgba(239, 68, 68, 0.90)\n"
             "    capslock_color = rgba(245, 158, 11, 0.90)\n"
