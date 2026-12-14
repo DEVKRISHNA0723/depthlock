@@ -1,39 +1,38 @@
-source=~/.config/hypr/hyprlock/colors.conf
+general {
+    hide_cursor = false
+}
 
-# Layer 0: Depthlock background (1920x1080)
 background {
     monitor =
     path = ~/.cache/depthlock/current/bg.jpg
-    color = rgba(181818FF)
+    color = rgba(24, 24, 27, 1.0)
     blur_passes = 0
 }
 
-# Layer 1: Clock & Date rendered behind the foreground layer (zindex = 1)
-label { # Date
+label {
     monitor =
-    text = cmd[update:5000] date +"%A, %B %d"
-    color = $text_color
+    text = cmd[update:5000] date +"%A, %B %-d"
+    color = rgba(245, 245, 250, 0.90)
     font_size = 20
-    font_family = $font_family_clock
+    font_family = Google Sans
     position = 0, 215
     halign = center
     valign = center
     zindex = 1
 }
 
-label { # Clock
+label {
     monitor =
     text = $TIME
-    color = $text_color
+    color = rgba(255, 255, 255, 0.95)
     font_size = 155
-    font_family = $font_family_clock
+    font_family = Google Sans
     position = 0, 95
     halign = center
     valign = center
     zindex = 1
 }
 
-# Layer 2: Transparent foreground subject overlapping the clock (zindex = 2)
 image {
     monitor =
     path = ~/.cache/depthlock/current/fg.png
@@ -47,18 +46,19 @@ image {
     zindex = 2
 }
 
-# Layer 3: Interactive auth & status widgets above foreground (zindex = 3)
 input-field {
     monitor =
     size = 250, 50
     outline_thickness = 2
-    dots_size = 0.1
+    dots_size = 0.2
     dots_spacing = 0.3
-    outer_color = $entry_border_color
-    inner_color = $entry_background_color
-    font_color = $entry_color
+    outer_color = rgba(183, 206, 241, 0.65)
+    inner_color = rgba(17, 17, 20, 0.72)
+    font_color = rgba(244, 244, 245, 1.0)
+    check_color = rgba(183, 206, 241, 0.90)
+    fail_color = rgba(239, 68, 68, 0.90)
+    capslock_color = rgba(245, 158, 11, 0.90)
     fade_on_empty = true
-
     position = 0, -220
     halign = center
     valign = center
@@ -68,52 +68,35 @@ input-field {
 label {
     monitor =
     text = $LAYOUT
-    color = $text_color
+    color = rgba(244, 244, 245, 0.85)
     font_size = 14
-    font_family = $font_family
+    font_family = Google Sans
     position = -30, 30
     halign = right
     valign = bottom
     zindex = 3
 }
 
-label { # Caps Lock Warning
+label {
     monitor =
-    text = cmd[update:250] ${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock/check-capslock.sh
-    color = $text_color
+    text = $FAIL
+    color = rgba(252, 165, 165, 0.95)
     font_size = 13
-    font_family = $font_family
-    position = 0, -270
+    font_family = Google Sans
+    position = 0, -275
     halign = center
     valign = center
     zindex = 3
 }
 
-label { # User
+label {
     monitor =
-    text =     $USER
-    color = $text_color
-    outline_thickness = 2
-    dots_size = 0.2 # Scale of input-field height, 0.2 - 0.8
-    dots_spacing = 0.2 # Scale of dots' absolute size, 0.0 - 1.0
-    dots_center = true
-    font_size = 20
-    font_family = $font_family
+    text = $USER
+    color = rgba(244, 244, 245, 0.90)
+    font_size = 18
+    font_family = Google Sans
     position = 0, 50
     halign = center
     valign = bottom
-    zindex = 3
-}
-
-label { # Status
-    monitor =
-    text = cmd[update:5000] ${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock/status.sh
-    color = $text_color
-    font_size = 14
-    font_family = $font_family
-
-    position = 30, -30
-    halign = left
-    valign = top
     zindex = 3
 }

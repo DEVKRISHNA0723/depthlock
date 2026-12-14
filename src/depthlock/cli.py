@@ -68,6 +68,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit immediately if another depthlock generation process is already running.",
     )
+    parser.add_argument(
+        "--max-cache-entries",
+        type=int,
+        default=None,
+        help="Maximum cached wallpaper entries to retain via LRU pruning.",
+    )
     return parser
 
 
@@ -97,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             preview_copy_path=preview_copy,
             diagnostics_dir=diag_dir,
             lock_blocking=not args.no_wait,
+            max_cache_entries=args.max_cache_entries,
         )
     except GenerationLockedError as exc:
         print(json.dumps({"skipped": True, "reason": str(exc)}, indent=2))

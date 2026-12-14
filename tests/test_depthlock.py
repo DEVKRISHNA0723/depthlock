@@ -13,6 +13,7 @@ from depthlock.cache import (
     GenerationLockedError,
     acquire_generation_lock,
     compute_cache_key,
+    prune_cache_entries,
     resolve_wallpaper_path,
     update_current_symlink,
 )
@@ -376,15 +377,19 @@ class DepthlockTests(unittest.TestCase):
                 }
             )
 
-            # First install
             r1 = subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
             self.assertIn("Current=depthlock", conf_file.read_text(encoding="utf-8"))
             self.assertIn("systemctl --user restart depthlock-watch.service", r1.stdout)
+            theme_dst = tmp_path / "themes" / "depthlock"
+            self.assertTrue((theme_dst / "Components" / "LoginDockView.qml").is_file())
+            user_conf = theme_dst / "theme.conf.user"
+            user_conf.write_text("[General]\nFont=Inter\n", encoding="utf-8")
             backups_after_1 = list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))
             self.assertEqual(len(backups_after_1), 1)
 
-            # Repeated install should keep historical backup and preserve original restore target
             subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertTrue(user_conf.is_file())
+            self.assertEqual(user_conf.read_text(encoding="utf-8"), "[General]\nFont=Inter\n")
             backups_after_2 = list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))
             self.assertEqual(len(backups_after_2), 2)
 
@@ -393,11 +398,340 @@ class DepthlockTests(unittest.TestCase):
             self.assertEqual(conf_file.read_text(encoding="utf-8"), original_content)
             self.assertEqual(len(list((tmp_path / "state" / "backups").glob("theme.conf.bak.*"))), 2)
 
-            # Missing/invalid backup reference must fail safely without modifying conf_file
             (tmp_path / "state" / "last-backup-ref").write_text("/nonexistent/backup.conf\n", encoding="utf-8")
             r_bad = subprocess.run(["bash", str(restore_sh)], env=env, capture_output=True, text=True, check=False)
             self.assertNotEqual(r_bad.returncode, 0)
             self.assertEqual(conf_file.read_text(encoding="utf-8"), original_content)
+
+    def test_lru_cache_pruning_protects_current_and_refreshes_hit(self) -> None:
+        import os
+        import time
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cache_root = tmp_path / "cache"
+            model_path = tmp_path / "depth-anything-v2-small.onnx"
+            model_path.write_bytes(b"stub")
+            walls = []
+            for idx in range(4):
+                w = tmp_path / f"w_{idx}.jpg"
+                Image.new("RGB", (120, 80), (idx * 60, 40, 80)).save(w)
+                walls.append(w)
+
+            def fake_depth(bg, model_path, near_threshold, far_threshold, feather_radius):
+                mask = Image.new("L", bg.size, 128)
+                fg = bg.convert("RGBA")
+                fg.putalpha(mask)
+                return DepthResult(
+                    depth_norm=np.zeros((bg.height, bg.width), dtype=np.float32),
+                    mask=mask,
+                    foreground=fg,
+                    coverage=0.5,
+                    status="ok",
+                    raw_min=0.0,
+                    raw_max=1.0,
+                )
+
+            with patch("depthlock.processor.estimate_depth_foreground", side_effect=fake_depth):
+                keys = []
+                for idx, w in enumerate(walls):
+                    res = generate_layers(
+                        w,
+                        model_path,
+                        cache_root,
+                        width=120,
+                        height=80,
+                        make_preview=False,
+                        max_cache_entries=10,
+                    )
+                    entry_dir = Path(res["cache_dir"])
+                    os.utime(entry_dir, (1000 + idx * 10, 1000 + idx * 10))
+                    keys.append(entry_dir)
+
+                hit_res = generate_layers(
+                    walls[0],
+                    model_path,
+                    cache_root,
+                    width=120,
+                    height=80,
+                    make_preview=False,
+                    max_cache_entries=2,
+                )
+                self.assertTrue(hit_res["cache_hit"])
+
+            remaining = [p for p in cache_root.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")]
+            self.assertEqual(len(remaining), 2)
+            self.assertIn(keys[0], remaining)
+            self.assertIn(keys[3], remaining)
+
+            removed = prune_cache_entries(cache_root, max_entries=1)
+            self.assertEqual(len(removed), 1)
+            self.assertEqual((cache_root / "current").resolve(), keys[0].resolve())
+
+    def test_hyprlock_install_and_restore_scripts_in_temp_home(self) -> None:
+        import os
+        import subprocess
+
+        repo_root = Path(__file__).resolve().parents[1]
+        install_sh = repo_root / "scripts" / "install-hyprlock.sh"
+        restore_sh = repo_root / "scripts" / "restore-hyprlock.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg_home = tmp_path / "config"
+            hypr_conf = cfg_home / "hypr" / "hyprlock.conf"
+            hypr_conf.parent.mkdir(parents=True)
+            hypr_conf.write_text("# original hyprlock\n", encoding="utf-8")
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": str(tmp_path / "home"),
+                    "XDG_CONFIG_HOME": str(cfg_home),
+                    "DEPTHLOCK_TEST_MODE": "1",
+                }
+            )
+            subprocess.run(["bash", str(install_sh), "--enable-service"], env=env, check=True, capture_output=True, text=True)
+            self.assertIn("depthlock", hypr_conf.read_text(encoding="utf-8"))
+            svc_file = cfg_home / "systemd" / "user" / "depthlock-watch.service"
+            self.assertTrue(svc_file.is_file())
+            self.assertNotIn("%h/dev/depthlock", svc_file.read_text(encoding="utf-8"))
+
+            subprocess.run(["bash", str(restore_sh)], env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(hypr_conf.read_text(encoding="utf-8"), "# original hyprlock\n")
+
+    def test_raw_depth_preview_saved_and_content_hashed(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            cache_root = t / "cache"
+            wall = t / "wall.jpg"
+            Image.new("RGB", (800, 450), (20, 60, 120)).save(wall)
+            model_path = t / "depth-anything-v2-small.onnx"
+            model_path.write_bytes(b"stub")
+
+            def fake_depth(bg, model_path, near_threshold, far_threshold, feather_radius):
+                mask = Image.new("L", bg.size, 200)
+                fg = bg.convert("RGBA")
+                fg.putalpha(mask)
+                depth_norm = np.linspace(0.0, 1.0, bg.width * bg.height, dtype=np.float32).reshape(bg.height, bg.width)
+                return DepthResult(
+                    depth_norm=depth_norm,
+                    mask=mask,
+                    foreground=fg,
+                    coverage=0.5,
+                    status="ok",
+                    raw_min=0.0,
+                    raw_max=1.0,
+                )
+
+            with patch("depthlock.processor.estimate_depth_foreground", side_effect=fake_depth):
+                res = generate_layers(wall, model_path, cache_root, width=1920, height=1080, make_preview=False)
+
+            entry_dir = Path(res["cache_dir"])
+            self.assertTrue((entry_dir / "depth_preview.npy").is_file())
+            self.assertTrue((entry_dir / "bg_preview.jpg").is_file())
+            arr = np.load(entry_dir / "depth_preview.npy")
+            self.assertEqual(arr.dtype, np.float16)
+            self.assertEqual(arr.shape, (360, 640))
+            raw_dir = Path(res["raw_depth_dir"])
+            self.assertTrue((raw_dir / "depth_preview.npy").is_file())
+
+    def test_hyprlock_include_only_mode_idempotent_and_reversible(self) -> None:
+        import os
+        import subprocess
+
+        repo_root = Path(__file__).resolve().parents[1]
+        install_sh = repo_root / "scripts" / "install-hyprlock.sh"
+        restore_sh = repo_root / "scripts" / "restore-hyprlock.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg_home = tmp_path / "config"
+            hypr_conf = cfg_home / "hypr" / "hyprlock.conf"
+            hypr_conf.parent.mkdir(parents=True)
+            hypr_conf.write_text("# user custom hyprlock\n", encoding="utf-8")
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": str(tmp_path / "home"),
+                    "XDG_CONFIG_HOME": str(cfg_home),
+                    "DEPTHLOCK_TEST_MODE": "1",
+                }
+            )
+            subprocess.run(["bash", str(install_sh), "--include-only"], env=env, check=True)
+            subprocess.run(["bash", str(install_sh), "--include-only"], env=env, check=True)
+
+            text = hypr_conf.read_text(encoding="utf-8")
+            self.assertEqual(text.count("source = ~/.config/hypr/depthlock.conf"), 1)
+            self.assertIn("# user custom hyprlock", text)
+            inc_text = (cfg_home / "hypr" / "depthlock.conf").read_text(encoding="utf-8")
+            self.assertNotIn("colors.conf", inc_text)
+            self.assertNotIn("check-capslock.sh", inc_text)
+
+            subprocess.run(["bash", str(restore_sh)], env=env, check=True)
+            self.assertIn("# user custom hyprlock", hypr_conf.read_text(encoding="utf-8"))
+
+    def test_watcher_backends_and_watch_json_reload(self) -> None:
+        import json
+        from unittest.mock import patch
+        from depthlock.watcher import (
+            parse_hyprpaper_output,
+            parse_swww_query_output,
+            resolve_wallpaper_for_backend,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            w_file = t / "hook.jpg"
+            w_swww = t / "swww.jpg"
+            w_hypr = t / "hypr.jpg"
+            w_cael = t / "cael.jpg"
+            for p in (w_file, w_swww, w_hypr, w_cael):
+                Image.new("RGB", (64, 36), (10, 20, 30)).save(p)
+
+            state_dir = t / "state"
+            state_dir.mkdir()
+            (state_dir / "path.txt").write_text(str(w_cael), encoding="utf-8")
+
+            self.assertEqual(
+                parse_swww_query_output(f"eDP-1: 1920x1080, scale: 1, currently displaying: image: {w_swww}\n"),
+                w_swww.resolve(),
+            )
+            self.assertEqual(
+                parse_hyprpaper_output(f"DP-1 = {w_hypr}\n"),
+                w_hypr.resolve(),
+            )
+
+            with patch("depthlock.watcher.query_swww_wallpaper", return_value=w_swww.resolve()), patch(
+                "depthlock.watcher.query_hyprpaper_wallpaper", return_value=w_hypr.resolve()
+            ):
+                self.assertEqual(resolve_wallpaper_for_backend("auto", str(w_file), state_dir), w_file.resolve())
+                self.assertEqual(resolve_wallpaper_for_backend("auto", "", state_dir), w_swww.resolve())
+                self.assertEqual(resolve_wallpaper_for_backend("hyprpaper", "", state_dir), w_hypr.resolve())
+                self.assertEqual(resolve_wallpaper_for_backend("caelestia", "", state_dir), w_cael.resolve())
+
+            with patch("depthlock.watcher.query_swww_wallpaper", return_value=None), patch(
+                "depthlock.watcher.query_hyprpaper_wallpaper", return_value=w_hypr.resolve()
+            ):
+                self.assertEqual(resolve_wallpaper_for_backend("auto", "", state_dir), w_hypr.resolve())
+
+            watch_json = t / "watch.json"
+            watch_json.write_text(
+                json.dumps(
+                    {
+                        "backend": "file",
+                        "wallpaper_file": str(w_file),
+                        "mode": "isnet",
+                        "width": 1280,
+                        "height": 720,
+                        "publish_shared": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cache_dir = t / "cache"
+            shared_dir = t / "shared"
+            with patch(
+                "depthlock.watcher.run_generation_subprocess",
+                return_value=(True, {"cache_key": "k1", "bg_path": str(w_file), "fg_path": str(w_file), "cache_hit": False}),
+            ) as mock_run:
+                rc = watcher_main(
+                    [
+                        "--once",
+                        "--config",
+                        str(watch_json),
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--shared-cache-dir",
+                        str(shared_dir),
+                    ]
+                )
+                self.assertEqual(rc, 0)
+                called_settings = mock_run.call_args[0][1]
+                self.assertEqual(called_settings.mode, "isnet")
+                self.assertEqual((called_settings.width, called_settings.height), (1280, 720))
+
+    def test_install_sddm_preserves_existing_current_and_verifies_meta_on_seed(self) -> None:
+        import json
+        import os
+        import subprocess
+        from PIL import Image
+
+        repo_root = Path(__file__).resolve().parents[1]
+        install_sh = repo_root / "scripts" / "install-sddm.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            conf_file = t / "etc" / "sddm.conf.d" / "theme.conf"
+            conf_file.parent.mkdir(parents=True)
+            shared_cache = t / "shared_cache"
+            user_current = t / "user_cache" / "current"
+            user_current.mkdir(parents=True)
+
+            bg_user = user_current / "bg.jpg"
+            fg_user = user_current / "fg.png"
+            Image.new("RGB", (64, 36), (10, 80, 160)).save(bg_user)
+            Image.new("RGBA", (64, 36), (255, 0, 0, 128)).save(fg_user)
+
+            src_wall = t / "wall_a.jpg"
+            Image.new("RGB", (64, 36), (10, 80, 160)).save(src_wall)
+            (user_current / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "source": str(src_wall),
+                        "bg_path": str(bg_user),
+                        "fg_path": str(fg_user),
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "DEPTHLOCK_TEST_MODE": "1",
+                    "DEPTHLOCK_CONF_FILE": str(conf_file),
+                    "DEPTHLOCK_STATE_DIR": str(t / "state"),
+                    "DEPTHLOCK_THEME_DST": str(t / "themes" / "depthlock"),
+                    "DEPTHLOCK_SHARED_CACHE": str(shared_cache),
+                    "DEPTHLOCK_USER_CACHE_CURRENT": str(user_current),
+                }
+            )
+
+            subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            seeded_meta = shared_cache / "current" / "meta.json"
+            self.assertTrue(seeded_meta.is_file())
+            self.assertEqual(json.loads(seeded_meta.read_text(encoding="utf-8"))["source"], str(src_wall))
+            first_target = (shared_cache / "current").resolve()
+
+            Image.new("RGB", (64, 36), (220, 40, 20)).save(bg_user)
+            Image.new("RGBA", (64, 36), (0, 255, 0, 128)).save(fg_user)
+            subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual((shared_cache / "current").resolve(), first_target)
+            self.assertEqual(json.loads((shared_cache / "current" / "meta.json").read_text(encoding="utf-8"))["source"], str(src_wall))
+
+            shared_cache_mismatch = t / "shared_cache_mismatch"
+            other_bg = t / "other_bg.jpg"
+            Image.new("RGB", (64, 36), (99, 99, 99)).save(other_bg)
+            (user_current / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "source": str(src_wall),
+                        "bg_path": str(other_bg),
+                        "fg_path": str(fg_user),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env["DEPTHLOCK_SHARED_CACHE"] = str(shared_cache_mismatch)
+            subprocess.run(["bash", str(install_sh)], env=env, capture_output=True, text=True, check=True)
+            self.assertTrue((shared_cache_mismatch / "current" / "bg.jpg").is_file())
+            self.assertTrue((shared_cache_mismatch / "current" / "fg.png").is_file())
+            self.assertFalse((shared_cache_mismatch / "current" / "meta.json").exists())
 
 
 if __name__ == "__main__":

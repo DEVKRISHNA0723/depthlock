@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report a bug in DepthLock CLI, Control Center, SDDM theme, or Hyprlock integration
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Please avoid attaching unredacted personal secrets or private system credentials.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - Control Center GUI (depthlock-control-center)
+        - CLI / Layer Processor (depthlock)
+        - Wallpaper Watcher Daemon (depthlock-watch)
+        - SDDM Theme & Polkit Helper
+        - Hyprlock Configuration / Installer
+        - Packaging / Setup Script
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DepthLock version or commit
+      placeholder: "v0.2.0 or git rev-parse --short HEAD"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: System & environment
+      description: Distro, Python version, PyQt6/Qt6 version, Hyprland/SDDM version, GPU or CPU ONNX Runtime.
+      placeholder: |
+        - OS: Arch Linux
+        - Display / Lock: Hyprlock x.y, SDDM 0.21
+        - Python / PyQt6: 3.13 / 6.x
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open DepthLock Control Center
+        2. Change ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: actual_vs_expected
+    attributes:
+      label: Expected vs actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Setup page status
+      description: Output from depthlock --verbose, journalctl --user -u depthlock-watch, or Setup page checks.
+      render: shell

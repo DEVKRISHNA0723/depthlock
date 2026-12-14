@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QGuiApplication
 
 from depthlock.publisher import (
     DEFAULT_SHARED_CACHE_DIR,
@@ -17,6 +18,7 @@ from depthlock.publisher import (
     publish_pair_to_shared_cache,
 )
 from depthlock_gui.gallery_model import is_supported_image
+from depthlock_gui.key_specs import PRODUCTION_KEY_SPECS_PATH, get_missing_helper_keys
 from depthlock_gui.processor_bridge import get_sddm_cache_root
 
 HELPER_BIN = Path("/usr/local/libexec/depthlock-sddm-config")
@@ -32,29 +34,34 @@ def get_shared_cache_root(explicit: Path | None = None) -> Path:
 
 
 class SddmApplyCoordinator(QObject):
-    """Coordinates staged Apply to /var/cache/depthlock and SDDM theme.conf.user."""
-
     applyingChanged = pyqtSignal()
     statusChanged = pyqtSignal()
     applyCompleted = pyqtSignal(bool, str)
+    helperStatusChanged = pyqtSignal()
 
     def __init__(
         self,
         sddm_cache_root: Path | None = None,
         shared_cache_root: Path | None = None,
         helper_bin: Path | None = None,
+        installed_key_specs: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._sddm_cache_root = get_sddm_cache_root(sddm_cache_root)
         self._shared_cache_root = get_shared_cache_root(shared_cache_root)
         self._helper_bin = helper_bin or HELPER_BIN
+        self._installed_key_specs = installed_key_specs or PRODUCTION_KEY_SPECS_PATH
         self._proc: QProcess | None = None
         self._applying = False
         self._cancel_requested = False
         self._status = ""
         self._pending_appearance: dict[str, Any] | None = None
         self._pending_wallpaper = ""
+        self._pending_width = 1920
+        self._pending_height = 1080
+        self._helper_missing_alert = False
+        self._max_cache_entries = 20
 
     @pyqtProperty(bool, notify=applyingChanged)
     def applying(self) -> bool:
@@ -63,6 +70,54 @@ class SddmApplyCoordinator(QObject):
     @pyqtProperty(str, notify=statusChanged)
     def status(self) -> str:
         return self._status
+
+    @pyqtProperty(bool, notify=helperStatusChanged)
+    def helperInstalled(self) -> bool:
+        return self._helper_bin.is_file()
+
+    @pyqtProperty(bool, notify=helperStatusChanged)
+    def helperMissingAlert(self) -> bool:
+        return self._helper_missing_alert and not self._helper_bin.is_file()
+
+    @pyqtProperty(bool, notify=helperStatusChanged)
+    def helperOutdated(self) -> bool:
+        if not self._helper_bin.is_file():
+            return False
+        if not self._installed_key_specs.is_file():
+            return True
+        return bool(get_missing_helper_keys(self._installed_key_specs))
+
+    @pyqtProperty(str, constant=True)
+    def helperOutdatedMessage(self) -> str:
+        return "The SDDM helper needs updating for the new options. Run the install command below."
+
+    @pyqtProperty(str, constant=True)
+    def helperInstallCommand(self) -> str:
+        return "sudo ./scripts/install-sddm-helper.sh"
+
+    @pyqtProperty(int)
+    def maxCacheEntries(self) -> int:
+        return self._max_cache_entries
+
+    @maxCacheEntries.setter
+    def maxCacheEntries(self, value: int) -> None:
+        self._max_cache_entries = max(1, min(500, int(value)))
+
+    @pyqtSlot()
+    def refreshHelperStatus(self) -> None:
+        if self._helper_bin.is_file():
+            self._helper_missing_alert = False
+        self.helperStatusChanged.emit()
+
+    @pyqtSlot(result=bool)
+    def copyHelperCommand(self) -> bool:
+        app = QGuiApplication.instance()
+        if app is not None:
+            clipboard = QGuiApplication.clipboard()
+            if clipboard is not None:
+                clipboard.setText(self.helperInstallCommand)
+                return True
+        return False
 
     def _set_status(self, text: str) -> None:
         if self._status != text:
@@ -87,6 +142,35 @@ class SddmApplyCoordinator(QObject):
         need_wallpaper_publish: bool,
         need_appearance_write: bool,
     ) -> None:
+        self.startApplyWithResolution(
+            wallpaper_path,
+            depth_enabled,
+            mode,
+            near_threshold,
+            far_threshold,
+            feather_radius,
+            appearance_payload,
+            need_wallpaper_publish,
+            need_appearance_write,
+            1920,
+            1080,
+        )
+
+    @pyqtSlot(str, bool, str, float, float, float, "QVariantMap", bool, bool, int, int)
+    def startApplyWithResolution(
+        self,
+        wallpaper_path: str,
+        depth_enabled: bool,
+        mode: str,
+        near_threshold: float,
+        far_threshold: float,
+        feather_radius: float,
+        appearance_payload: dict[str, Any],
+        need_wallpaper_publish: bool,
+        need_appearance_write: bool,
+        width: int,
+        height: int,
+    ) -> None:
         if self._applying:
             return
 
@@ -103,6 +187,8 @@ class SddmApplyCoordinator(QObject):
 
         self._cancel_requested = False
         self._pending_wallpaper = wallpaper_path
+        self._pending_width = max(640, min(7680, int(width)))
+        self._pending_height = max(480, min(4320, int(height)))
         self._pending_appearance = dict(appearance_payload) if need_appearance_write else None
         self._set_applying(True)
 
@@ -110,13 +196,26 @@ class SddmApplyCoordinator(QObject):
             if not depth_enabled:
                 try:
                     self._set_status("Publishing wallpaper (depth disabled)…")
-                    publish_fallback_wallpaper(Path(wallpaper_path), self._shared_cache_root)
+                    publish_fallback_wallpaper(
+                        Path(wallpaper_path),
+                        self._shared_cache_root,
+                        width=self._pending_width,
+                        height=self._pending_height,
+                    )
                 except Exception as exc:
                     self._finish(False, f"Failed to publish SDDM wallpaper: {exc}")
                     return
                 self._run_helper_or_finish()
             else:
-                self._run_generation(wallpaper_path, mode, near_threshold, far_threshold, feather_radius)
+                self._run_generation(
+                    wallpaper_path,
+                    mode,
+                    near_threshold,
+                    far_threshold,
+                    feather_radius,
+                    self._pending_width,
+                    self._pending_height,
+                )
         else:
             self._run_helper_or_finish()
 
@@ -127,6 +226,8 @@ class SddmApplyCoordinator(QObject):
         near_threshold: float,
         far_threshold: float,
         feather_radius: float,
+        width: int,
+        height: int,
     ) -> None:
         self._set_status("Generating SDDM depth layers…")
         proc = QProcess(self)
@@ -142,6 +243,10 @@ class SddmApplyCoordinator(QObject):
             str(Path(wallpaper_path).resolve()),
             "--mode",
             mode if mode in ("depth", "isnet") else "depth",
+            "--width",
+            str(width),
+            "--height",
+            str(height),
             "--near-threshold",
             f"{near_threshold:.3f}",
             "--far-threshold",
@@ -150,6 +255,8 @@ class SddmApplyCoordinator(QObject):
             f"{feather_radius:.2f}",
             "--cache-dir",
             str(self._sddm_cache_root),
+            "--max-cache-entries",
+            str(self._max_cache_entries),
             "--no-preview",
         ]
         proc.finished.connect(self._on_gen_finished)
@@ -171,7 +278,12 @@ class SddmApplyCoordinator(QObject):
             err = stderr or stdout or f"depthlock.cli exited with code {exit_code}"
             if not is_shared_cache_ready(self._shared_cache_root) and self._pending_wallpaper:
                 try:
-                    publish_fallback_wallpaper(Path(self._pending_wallpaper), self._shared_cache_root)
+                    publish_fallback_wallpaper(
+                        Path(self._pending_wallpaper),
+                        self._shared_cache_root,
+                        width=self._pending_width,
+                        height=self._pending_height,
+                    )
                     self._finish(False, f"Generation failed; published transparent fallback ({err})")
                     return
                 except Exception:
@@ -208,9 +320,11 @@ class SddmApplyCoordinator(QObject):
             return
 
         if not self._helper_bin.is_file():
+            self._helper_missing_alert = True
+            self.helperStatusChanged.emit()
             self._finish(
                 False,
-                f"Privileged helper not installed at {self._helper_bin}. Run: sudo ./scripts/install-sddm-helper.sh",
+                f"Privileged helper not installed at {self._helper_bin}. Run: {self.helperInstallCommand}",
             )
             return
 
@@ -238,6 +352,9 @@ class SddmApplyCoordinator(QObject):
         if exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0:
             if exit_code in (126, 127):
                 self._finish(False, "Polkit authorization dismissed or pkexec unavailable")
+            elif "Unsupported configuration keys" in stderr and self.helperOutdated:
+                self.helperStatusChanged.emit()
+                self._finish(False, f"{self.helperOutdatedMessage} ({self.helperInstallCommand})")
             else:
                 self._finish(False, stderr or f"Helper failed with exit code {exit_code}")
             return

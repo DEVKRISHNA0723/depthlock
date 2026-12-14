@@ -14,7 +14,15 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from depthlock.cache import acquire_generation_lock, compute_cache_key, update_current_symlink
+from depthlock.cache import (
+    acquire_generation_lock,
+    compute_cache_key,
+    compute_raw_depth_key,
+    get_max_cache_entries,
+    prune_cache_entries,
+    touch_cache_entry,
+    update_current_symlink,
+)
 from depthlock.depth import (
     DEFAULT_FAR_THRESHOLD,
     DEFAULT_FEATHER_RADIUS,
@@ -26,6 +34,49 @@ from depthlock.segmentation import segment_foreground
 
 DEFAULT_WIDTH = 1920
 DEFAULT_HEIGHT = 1080
+RAW_DEPTH_LONG_EDGE = 640
+
+
+def _compute_preview_size(width: int, height: int, long_edge: int = RAW_DEPTH_LONG_EDGE) -> tuple[int, int]:
+    if width >= height:
+        pw = min(width, long_edge)
+        ph = max(1, int(round(height * (pw / width))))
+    else:
+        ph = min(height, long_edge)
+        pw = max(1, int(round(width * (ph / height))))
+    return pw, ph
+
+
+def _save_raw_depth_preview(
+    raw_dir: Path,
+    bg: Image.Image,
+    depth_norm: np.ndarray,
+) -> tuple[Path, Path]:
+    pw, ph = _compute_preview_size(bg.width, bg.height)
+    bg_small = bg.convert("RGB").resize((pw, ph), Image.Resampling.LANCZOS)
+    depth_img = Image.fromarray(depth_norm.astype(np.float32), mode="F").resize((pw, ph), Image.Resampling.BILINEAR)
+    depth_arr = np.clip(np.asarray(depth_img, dtype=np.float32), 0.0, 1.0).astype(np.float16)
+
+    staging = raw_dir.parent / f".staging-{raw_dir.name}-{os.getpid()}"
+    if staging.exists():
+        shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True, exist_ok=True)
+    try:
+        bg_small.save(staging / "bg_preview.jpg", "JPEG", quality=90)
+        np.save(staging / "depth_preview.npy", depth_arr)
+        _promote_staging_dir(staging, raw_dir)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+    return raw_dir / "depth_preview.npy", raw_dir / "bg_preview.jpg"
+
+
+def _copy_raw_preview_next_to_layers(raw_dir: Path, target_dir: Path) -> None:
+    depth_src = raw_dir / "depth_preview.npy"
+    bg_src = raw_dir / "bg_preview.jpg"
+    if depth_src.is_file() and bg_src.is_file():
+        shutil.copy2(depth_src, target_dir / "depth_preview.npy")
+        shutil.copy2(bg_src, target_dir / "bg_preview.jpg")
 
 
 def fit_cover(img: Image.Image, width: int, height: int) -> Image.Image:
@@ -195,11 +246,12 @@ def generate_layers(
     preview_copy_path: Path | None = None,
     diagnostics_dir: Path | None = None,
     lock_blocking: bool = True,
+    max_cache_entries: int | None = None,
 ) -> dict[str, Any]:
-    """Generate or reuse cached bg.jpg and fg.png for the given wallpaper."""
     t0 = time.perf_counter()
     if not wallpaper_path.is_file():
         raise FileNotFoundError(f"Wallpaper file does not exist: {wallpaper_path}")
+    resolved_max_entries = get_max_cache_entries(max_cache_entries)
 
     settings = (
         f"mode={mode}:near={near_threshold:.3f}:far={far_threshold:.3f}:feather={feather_radius:.2f}"
@@ -208,6 +260,9 @@ def generate_layers(
     )
     cache_key = compute_cache_key(wallpaper_path, width, height, model_path.name, settings=settings)
     cache_dir = cache_root / cache_key
+    raw_depth_root = cache_root / ".raw_depth"
+    raw_depth_key = compute_raw_depth_key(wallpaper_path, width, height, model_path.name)
+    raw_depth_dir = raw_depth_root / raw_depth_key
 
     with acquire_generation_lock(cache_root, blocking=lock_blocking):
         bg_path = cache_dir / "bg.jpg"
@@ -215,6 +270,9 @@ def generate_layers(
         preview_path = cache_dir / "preview.jpg"
 
         if not force and diagnostics_dir is None and _is_valid_cache_entry(cache_dir):
+            if mode == "depth" and raw_depth_dir.is_dir():
+                touch_cache_entry(raw_depth_dir)
+                prune_cache_entries(raw_depth_root, max_entries=resolved_max_entries)
             if make_preview and not preview_path.is_file():
                 with Image.open(bg_path) as bg_img, Image.open(fg_path) as fg_img:
                     build_preview(bg_img, fg_img, preview_path)
@@ -222,11 +280,14 @@ def generate_layers(
                 preview_copy_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(preview_path, preview_copy_path)
             update_current_symlink(cache_root, cache_dir)
+            touch_cache_entry(cache_dir)
+            prune_cache_entries(cache_root, max_entries=resolved_max_entries)
             elapsed = time.perf_counter() - t0
             return {
                 "cache_hit": True,
                 "mode": mode,
                 "cache_dir": str(cache_dir),
+                "raw_depth_dir": str(raw_depth_dir) if raw_depth_dir.is_dir() else None,
                 "bg_path": str(bg_path),
                 "fg_path": str(fg_path),
                 "preview_path": str(preview_path) if make_preview else None,
@@ -246,6 +307,7 @@ def generate_layers(
             extra_meta: dict[str, Any] = {}
 
             if mode == "depth":
+                cached_raw_depth = raw_depth_dir / "depth_preview.npy"
                 d_res = estimate_depth_foreground(
                     bg=bg,
                     model_path=model_path,
@@ -258,12 +320,19 @@ def generate_layers(
                 coverage = d_res.coverage
                 status = d_res.status
                 depth_norm = d_res.depth_norm
+                if force or not cached_raw_depth.is_file() or not (raw_depth_dir / "bg_preview.jpg").is_file():
+                    raw_depth_root.mkdir(parents=True, exist_ok=True)
+                    _save_raw_depth_preview(raw_depth_dir, bg, depth_norm)
+                touch_cache_entry(raw_depth_dir)
+                prune_cache_entries(raw_depth_root, max_entries=resolved_max_entries)
+                _copy_raw_preview_next_to_layers(raw_depth_dir, staging_dir)
                 extra_meta = {
                     "near_threshold": near_threshold,
                     "far_threshold": far_threshold,
                     "feather_radius": feather_radius,
                     "raw_depth_min": round(d_res.raw_min, 4),
                     "raw_depth_max": round(d_res.raw_max, 4),
+                    "raw_depth_dir": str(raw_depth_dir),
                 }
             else:
                 s_res = segment_foreground(bg, model_path)
@@ -318,6 +387,8 @@ def generate_layers(
             staged_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
             _promote_staging_dir(staging_dir, cache_dir)
             update_current_symlink(cache_root, cache_dir)
+            touch_cache_entry(cache_dir)
+            prune_cache_entries(cache_root, max_entries=resolved_max_entries)
 
             if make_preview and preview_copy_path and preview_path.is_file():
                 preview_copy_path.parent.mkdir(parents=True, exist_ok=True)

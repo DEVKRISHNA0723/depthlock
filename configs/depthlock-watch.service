@@ -4,10 +4,8 @@ After=graphical-session.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/dev/depthlock
-Environment=PYTHONPATH=%h/dev/depthlock/src
 Environment=DEPTHLOCK_SHARED_CACHE_DIR=none
-ExecStart=/usr/bin/python3 -m depthlock.watcher --mode depth --near-threshold 0.035 --far-threshold 0.012 --feather 0.4
+ExecStart=/usr/bin/env depthlock-watch --mode depth --near-threshold 0.035 --far-threshold 0.012 --feather 0.4
 Restart=on-failure
 RestartSec=3
 

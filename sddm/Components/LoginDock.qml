@@ -8,6 +8,19 @@ Item {
 
     property string fontFamily: "Sans"
     property color accentColor: "#B7CEF1"
+    property real dockOpacity: 0.85
+    property int dockRadius: 18
+    property bool showUserSelector: true
+    property bool showSessionSelector: true
+    property bool showPowerButtons: true
+    property bool showPasswordToggle: true
+    property string dockTintMode: "neutral"
+    property color dockBgColor: "#0D0E12"
+    property color dockTextColor: "#F4F4F5"
+    property color dockMutedTextColor: "#A1A1AA"
+    property color dockBorderColor: "#24FFFFFF"
+    property color dockFieldBgColor: "#14FFFFFF"
+    property color dockAccentColor: "#B7CEF1"
     property real containerWidth: typeof root !== "undefined" && root && root.width ? root.width : 1920
     property bool loginFailed: false
     readonly property var sddmUserModel: typeof userModel !== "undefined" ? userModel : null
@@ -42,6 +55,19 @@ Item {
         containerWidth: dockRoot.containerWidth
         fontFamily: dockRoot.fontFamily
         accentColor: dockRoot.accentColor
+        dockOpacity: dockRoot.dockOpacity
+        dockRadius: dockRoot.dockRadius
+        showUserSelector: dockRoot.showUserSelector
+        showSessionSelector: dockRoot.showSessionSelector
+        showPowerButtons: dockRoot.showPowerButtons
+        showPasswordToggle: dockRoot.showPasswordToggle
+        dockTintMode: dockRoot.dockTintMode
+        dockBgColor: dockRoot.dockBgColor
+        dockTextColor: dockRoot.dockTextColor
+        dockMutedTextColor: dockRoot.dockMutedTextColor
+        dockBorderColor: dockRoot.dockBorderColor
+        dockFieldBgColor: dockRoot.dockFieldBgColor
+        dockAccentColor: dockRoot.dockAccentColor
 
         userModel: dockRoot.sddmUserModel
         initialUserIndex: dockRoot.sddmUserModel && typeof dockRoot.sddmUserModel.lastIndex === "number" && dockRoot.sddmUserModel.lastIndex >= 0

@@ -6,8 +6,16 @@ import contextlib
 import fcntl
 import hashlib
 import os
+import shutil
+import threading
+from collections import OrderedDict
 from collections.abc import Iterator
 from pathlib import Path
+
+DEFAULT_MAX_CACHE_ENTRIES = 20
+_WALLPAPER_HASH_CACHE: OrderedDict[tuple[str, int, int], object] = OrderedDict()
+_WALLPAPER_HASH_LOCK = threading.Lock()
+_WALLPAPER_HASH_CACHE_MAX = 128
 
 
 class GenerationLockedError(RuntimeError):
@@ -81,6 +89,47 @@ def resolve_wallpaper_path(
     raise FileNotFoundError(f"Could not resolve active wallpaper from {base}")
 
 
+def compute_raw_depth_key(
+    wall_path: Path,
+    width: int,
+    height: int,
+    model_name: str,
+) -> str:
+    return compute_cache_key(wall_path, width, height, model_name, settings="raw_depth_v1")
+
+
+def _get_base_file_hasher(wall_path: Path):
+    try:
+        resolved = wall_path.resolve()
+        st = resolved.stat()
+        cache_key = (str(resolved), int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        hasher = hashlib.sha256()
+        with wall_path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                hasher.update(chunk)
+        return hasher
+
+    with _WALLPAPER_HASH_LOCK:
+        cached = _WALLPAPER_HASH_CACHE.get(cache_key)
+        if cached is not None:
+            _WALLPAPER_HASH_CACHE.move_to_end(cache_key)
+            return cached.copy()
+
+    hasher = hashlib.sha256()
+    with resolved.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            hasher.update(chunk)
+
+    with _WALLPAPER_HASH_LOCK:
+        _WALLPAPER_HASH_CACHE[cache_key] = hasher.copy()
+        _WALLPAPER_HASH_CACHE.move_to_end(cache_key)
+        while len(_WALLPAPER_HASH_CACHE) > _WALLPAPER_HASH_CACHE_MAX:
+            _WALLPAPER_HASH_CACHE.popitem(last=False)
+
+    return hasher
+
+
 def compute_cache_key(
     wall_path: Path,
     width: int,
@@ -88,11 +137,7 @@ def compute_cache_key(
     model_name: str,
     settings: str = "",
 ) -> str:
-    """Compute SHA-256 key from wallpaper bytes, target size, model, and settings."""
-    hasher = hashlib.sha256()
-    with wall_path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            hasher.update(chunk)
+    hasher = _get_base_file_hasher(wall_path)
     hasher.update(f":{width}x{height}:{model_name}:{settings}".encode("utf-8"))
     return hasher.hexdigest()
 
@@ -106,6 +151,61 @@ def update_current_symlink(cache_root: Path, target_dir: Path) -> None:
         tmp_link.unlink()
     tmp_link.symlink_to(target_dir)
     os.replace(tmp_link, current_link)
+
+
+def get_max_cache_entries(explicit: int | None = None) -> int:
+    if explicit is not None:
+        return int(explicit)
+    env_val = os.environ.get("DEPTHLOCK_MAX_CACHE_ENTRIES")
+    if env_val:
+        return int(env_val)
+    return DEFAULT_MAX_CACHE_ENTRIES
+
+
+def touch_cache_entry(entry_dir: Path) -> None:
+    if entry_dir.is_dir():
+        try:
+            os.utime(entry_dir, None)
+        except OSError:
+            pass
+
+
+def prune_cache_entries(cache_root: Path, max_entries: int = DEFAULT_MAX_CACHE_ENTRIES) -> list[Path]:
+    if max_entries <= 0 or not cache_root.is_dir():
+        return []
+    active_dir: Path | None = None
+    current_link = cache_root / "current"
+    if current_link.exists() or current_link.is_symlink():
+        try:
+            resolved = current_link.resolve()
+            if resolved.is_dir():
+                active_dir = resolved
+        except OSError:
+            active_dir = None
+
+    candidates: list[tuple[float, Path]] = []
+    active_in_root = False
+    for child in cache_root.iterdir():
+        if child.is_symlink() or not child.is_dir():
+            continue
+        if child.name == "current" or child.name.startswith("."):
+            continue
+        try:
+            resolved_child = child.resolve()
+            if active_dir is not None and resolved_child == active_dir:
+                active_in_root = True
+                continue
+            candidates.append((child.stat().st_mtime, child))
+        except OSError:
+            continue
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    keep_other = max(0, max_entries - 1) if active_in_root else max_entries
+    removed: list[Path] = []
+    for _, old_dir in candidates[keep_other:]:
+        shutil.rmtree(old_dir, ignore_errors=True)
+        removed.append(old_dir)
+    return removed
 
 
 @contextlib.contextmanager

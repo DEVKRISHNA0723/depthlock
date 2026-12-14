@@ -63,7 +63,6 @@ def postprocess_prediction(
 
 
 def segment_foreground(bg: Image.Image, model_path: Path) -> SegmentationResult:
-    """Run CPU ONNX inference on bg and return a transparent RGBA foreground cutout."""
     if not model_path.is_file():
         raise FileNotFoundError(
             f"ONNX model not found at {model_path}. Run scripts/download-model.sh first."
@@ -77,16 +76,19 @@ def segment_foreground(bg: Image.Image, model_path: Path) -> SegmentationResult:
         sess_options=opts,
         providers=["CPUExecutionProvider"],
     )
+    try:
+        resized = bg.resize(MODEL_INPUT_SIZE, Image.Resampling.LANCZOS)
+        pixels = np.asarray(resized)
+        levels = np.arange(256, dtype=np.float64) / 255.0
+        tensor = np.empty((1, 3, MODEL_INPUT_SIZE[1], MODEL_INPUT_SIZE[0]), dtype=np.float32)
+        for c in range(3):
+            lookup = (levels - 0.5).astype(np.float32)
+            tensor[0, c] = lookup[pixels[:, :, c]]
 
-    resized = bg.resize(MODEL_INPUT_SIZE, Image.Resampling.LANCZOS)
-    pixels = np.asarray(resized)
-    levels = np.arange(256, dtype=np.float64) / max(float(pixels.max()), 1e-6)
-    tensor = np.empty((1, 3, MODEL_INPUT_SIZE[1], MODEL_INPUT_SIZE[0]), dtype=np.float32)
-    for c in range(3):
-        lookup = (levels - 0.5).astype(np.float32)
-        tensor[0, c] = lookup[pixels[:, :, c]]
+        input_name = session.get_inputs()[0].name
+        outputs = session.run(None, {input_name: tensor})
+    finally:
+        del session
 
-    input_name = session.get_inputs()[0].name
-    outputs = session.run(None, {input_name: tensor})
     pred = outputs[0][:, 0, :, :]
     return postprocess_prediction(pred, bg)

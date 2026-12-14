@@ -2,7 +2,7 @@
 Type=Application
 Name=DepthLock Control Center
 Comment=Configure DepthLock SDDM login screen wallpaper and appearance
-Exec=/home/dev/dev/depthlock/scripts/depthlock-control-center
+Exec=depthlock-control-center
 Icon=preferences-desktop-wallpaper
 Terminal=false
 Categories=Settings;DesktopSettings;Qt;

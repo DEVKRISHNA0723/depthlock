@@ -6,17 +6,14 @@ Switch {
     required property var tokens
 
     hoverEnabled: true
-    implicitWidth: 38
+    activeFocusOnTab: true
+    implicitWidth: 40
     implicitHeight: 22
     padding: 0
     opacity: enabled ? 1.0 : 0.45
 
-    Behavior on opacity {
-        NumberAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-    }
-
     indicator: Rectangle {
-        implicitWidth: 38
+        implicitWidth: 40
         implicitHeight: 22
         x: sw.leftPadding
         y: parent.height / 2 - height / 2
@@ -24,17 +21,10 @@ Switch {
         color: sw.checked
             ? (sw.hovered ? tokens.accentHover : tokens.accent)
             : (sw.hovered ? tokens.hoverBg : tokens.surfaceAltBg)
-        border.width: 1
+        border.width: sw.activeFocus ? 2 : 1
         border.color: sw.activeFocus
-            ? tokens.accentBorder
+            ? tokens.focusRing
             : (sw.checked ? Qt.rgba(1, 1, 1, 0.14) : tokens.borderHover)
-
-        Behavior on color {
-            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-        }
-        Behavior on border.color {
-            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-        }
 
         Rectangle {
             x: sw.checked ? parent.width - width - 3 : 3
@@ -46,9 +36,6 @@ Switch {
 
             Behavior on x {
                 NumberAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-            }
-            Behavior on color {
-                ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
             }
         }
     }

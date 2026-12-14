@@ -5,8 +5,10 @@ TextField {
     id: field
     required property var tokens
     property bool mono: false
+    property bool invalid: false
 
     hoverEnabled: true
+    activeFocusOnTab: true
     implicitHeight: 34
     leftPadding: 11
     rightPadding: 11
@@ -14,7 +16,7 @@ TextField {
     bottomPadding: 6
 
     font.family: mono ? tokens.monoFont : tokens.sansFont
-    font.pixelSize: mono ? 12 : 13
+    font.pixelSize: mono ? tokens.fontXs : tokens.fontMd
     color: enabled ? tokens.textPrimary : tokens.textMuted
     placeholderTextColor: tokens.textMuted
     selectionColor: tokens.accentMuted
@@ -24,18 +26,12 @@ TextField {
     background: Rectangle {
         radius: tokens.radiusSm
         color: field.activeFocus ? tokens.surfaceElevatedBg : tokens.inputBg
-        border.width: 1
+        border.width: field.activeFocus || field.invalid ? 2 : 1
         border.color: {
-            if (field.activeFocus) return tokens.accent
+            if (field.invalid) return tokens.dangerBorder
+            if (field.activeFocus) return tokens.focusRing
             if (field.hovered) return tokens.borderHover
             return tokens.border
-        }
-
-        Behavior on color {
-            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-        }
-        Behavior on border.color {
-            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
         }
     }
 }

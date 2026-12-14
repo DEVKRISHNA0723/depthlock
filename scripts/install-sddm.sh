@@ -7,7 +7,15 @@ if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" && "${EUID}" -ne 0 ]]; then
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET_USER="${SUDO_USER:-dev}"
+TARGET_USER="${DEPTHLOCK_SDDM_USER:-${SUDO_USER:-}}"
+if [[ -z "${TARGET_USER}" ]]; then
+  if [[ "${DEPTHLOCK_TEST_MODE:-0}" == "1" ]]; then
+    TARGET_USER="$(id -un)"
+  else
+    echo "Error: SUDO_USER or DEPTHLOCK_SDDM_USER must be set." >&2
+    exit 1
+  fi
+fi
 SDDM_GROUP="${DEPTHLOCK_SDDM_GROUP:-sddm}"
 SHARED_CACHE="${DEPTHLOCK_SHARED_CACHE:-/var/cache/depthlock}"
 THEME_SRC="${REPO_ROOT}/sddm"
@@ -32,21 +40,32 @@ else
 fi
 
 USER_HOME="$(getent passwd "${TARGET_USER}" | cut -d: -f6 || echo "${HOME}")"
-USER_CACHE_CURRENT="${USER_HOME}/.cache/depthlock/current"
-if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" && -f "${USER_CACHE_CURRENT}/bg.jpg" && -f "${USER_CACHE_CURRENT}/fg.png" ]]; then
-  echo "[2/4] Seeding ${SHARED_CACHE} from ${USER_CACHE_CURRENT}..."
-  sudo -u "${TARGET_USER}" PYTHONPATH="${REPO_ROOT}/src" python3 - <<PY
+USER_CACHE_CURRENT="${DEPTHLOCK_USER_CACHE_CURRENT:-${USER_HOME}/.cache/depthlock/current}"
+if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" || -n "${DEPTHLOCK_USER_CACHE_CURRENT:-}" ]]; then
+  if [[ -f "${USER_CACHE_CURRENT}/bg.jpg" && -f "${USER_CACHE_CURRENT}/fg.png" ]]; then
+    SEED_CMD=(env "PYTHONPATH=${REPO_ROOT}/src" "DEPTHLOCK_SEED_SRC=${USER_CACHE_CURRENT}" "DEPTHLOCK_SEED_DST=${SHARED_CACHE}" python3 -)
+    if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" ]]; then
+      SEED_CMD=(sudo -u "${TARGET_USER}" "${SEED_CMD[@]}")
+    fi
+    "${SEED_CMD[@]}" <<'PY'
+import os
 from pathlib import Path
-from depthlock.publisher import publish_pair_to_shared_cache
+from depthlock.publisher import is_shared_cache_ready, seed_shared_cache_from_user_cache
 
-publish_pair_to_shared_cache(
-    Path("${USER_CACHE_CURRENT}/bg.jpg"),
-    Path("${USER_CACHE_CURRENT}/fg.png"),
-    Path("${SHARED_CACHE}"),
-)
+src = Path(os.environ["DEPTHLOCK_SEED_SRC"])
+dst = Path(os.environ["DEPTHLOCK_SEED_DST"])
+if is_shared_cache_ready(dst):
+    print(f"[2/4] Preserving existing {dst}/current.")
+elif seed_shared_cache_from_user_cache(src, dst):
+    print(f"[2/4] Seeded {dst} from {src}.")
+else:
+    print(f"[2/4] Skipping user cache seed ({src} missing or empty).")
 PY
+  else
+    echo "[2/4] Skipping user cache seed (not present)."
+  fi
 else
-  echo "[2/4] Skipping user cache seed (not present or test mode)."
+  echo "[2/4] Skipping user cache seed (test mode)."
 fi
 
 echo "[3/4] Installing standalone theme to ${THEME_DST}..."
@@ -58,6 +77,11 @@ install -m 0644 "${THEME_SRC}/theme.conf" "${THEME_STAGING}/theme.conf"
 install -m 0644 "${THEME_SRC}/Main.qml" "${THEME_STAGING}/Main.qml"
 install -m 0644 "${THEME_SRC}/Components/DepthClock.qml" "${THEME_STAGING}/Components/DepthClock.qml"
 install -m 0644 "${THEME_SRC}/Components/LoginDock.qml" "${THEME_STAGING}/Components/LoginDock.qml"
+install -m 0644 "${THEME_SRC}/Components/LoginDockView.qml" "${THEME_STAGING}/Components/LoginDockView.qml"
+if [[ -f "${THEME_DST}/theme.conf.user" && ! -L "${THEME_DST}/theme.conf.user" ]]; then
+  cp -a "${THEME_DST}/theme.conf.user" "${THEME_STAGING}/theme.conf.user"
+  chmod 0644 "${THEME_STAGING}/theme.conf.user"
+fi
 if [[ "${DEPTHLOCK_TEST_MODE:-0}" != "1" ]]; then
   chown -R root:root "${THEME_STAGING}"
 fi

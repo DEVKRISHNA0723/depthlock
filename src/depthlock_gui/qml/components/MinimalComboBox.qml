@@ -6,14 +6,11 @@ ComboBox {
     required property var tokens
 
     hoverEnabled: true
+    activeFocusOnTab: true
     implicitHeight: 34
     font.family: tokens.sansFont
-    font.pixelSize: 13
+    font.pixelSize: tokens.fontMd
     opacity: enabled ? 1.0 : 0.45
-
-    Behavior on opacity {
-        NumberAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-    }
 
     indicator: NavIcon {
         x: combo.width - width - 10
@@ -37,31 +34,24 @@ ComboBox {
     background: Rectangle {
         radius: tokens.radiusSm
         color: combo.hovered || combo.activeFocus ? tokens.hoverBg : tokens.inputBg
-        border.width: 1
+        border.width: combo.activeFocus || combo.popup.visible ? 2 : 1
         border.color: {
-            if (combo.activeFocus || combo.popup.visible) return tokens.accent
+            if (combo.activeFocus || combo.popup.visible) return tokens.focusRing
             if (combo.hovered) return tokens.borderHover
             return tokens.border
-        }
-
-        Behavior on color {
-            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
-        }
-        Behavior on border.color {
-            ColorAnimation { duration: tokens.animFast; easing.type: Easing.OutCubic }
         }
     }
 
     delegate: ItemDelegate {
         width: combo.width - 8
-        height: 30
+        height: 32
         highlighted: combo.highlightedIndex === index
 
         contentItem: Text {
             text: modelData
             color: highlighted ? tokens.textPrimary : tokens.textSecondary
             font.family: tokens.sansFont
-            font.pixelSize: 13
+            font.pixelSize: tokens.fontMd
             font.weight: highlighted ? Font.Medium : Font.Normal
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
@@ -76,7 +66,7 @@ ComboBox {
     popup: Popup {
         y: combo.height + 4
         width: combo.width
-        implicitHeight: Math.min(200, contentItem.implicitHeight + 8)
+        implicitHeight: Math.min(220, contentItem.implicitHeight + 8)
         padding: 4
 
         contentItem: ListView {
@@ -92,17 +82,6 @@ ComboBox {
             color: tokens.surfaceElevatedBg
             border.color: tokens.borderHover
             border.width: 1
-
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.topMargin: 1
-                anchors.leftMargin: 2
-                anchors.rightMargin: 2
-                height: 1
-                color: tokens.innerHighlight
-            }
         }
     }
 }

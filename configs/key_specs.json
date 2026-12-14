@@ -1,0 +1,474 @@
+{
+  "schema_version": 1,
+  "forbidden_keys": [
+    "SharedCacheDir",
+    "BackgroundOverride",
+    "ForegroundOverride"
+  ],
+  "keys": {
+    "Font": {
+      "state_key": "fontFamily",
+      "sddm_key": "Font",
+      "type": "string",
+      "max_length": 80,
+      "pattern": "^[A-Za-z0-9 ._\\-,+()]+$",
+      "forbidden_pattern": "[\\r\\n\\x00=\\[\\]]",
+      "default": "Google Sans",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "TimeFormat": {
+      "state_key": "timeFormat",
+      "sddm_key": "TimeFormat",
+      "type": "string",
+      "max_length": 40,
+      "forbidden_pattern": "[\\r\\n\\x00=\\[\\]]",
+      "default": "HH:mm",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DateFormat": {
+      "state_key": "dateFormat",
+      "sddm_key": "DateFormat",
+      "type": "string",
+      "max_length": 60,
+      "forbidden_pattern": "[\\r\\n\\x00=\\[\\]]",
+      "default": "dddd d MMMM",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockVisible": {
+      "state_key": "clockVisible",
+      "sddm_key": "ClockVisible",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockXRatio": {
+      "state_key": "clockXRatio",
+      "sddm_key": "ClockXRatio",
+      "type": "float",
+      "min": 0.05,
+      "max": 0.95,
+      "decimals": 3,
+      "default": 0.5,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockYRatio": {
+      "state_key": "clockYRatio",
+      "sddm_key": "ClockYRatio",
+      "type": "float",
+      "min": 0.1,
+      "max": 0.85,
+      "decimals": 3,
+      "default": 0.38,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockColor": {
+      "state_key": "clockColor",
+      "sddm_key": "ClockColor",
+      "type": "color",
+      "pattern": "^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+      "default": "#FFFFFF",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DateColor": {
+      "state_key": "dateColor",
+      "sddm_key": "DateColor",
+      "type": "color",
+      "pattern": "^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+      "default": "#E6FFFFFF",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "AccentColor": {
+      "state_key": "accentColor",
+      "sddm_key": "AccentColor",
+      "type": "color",
+      "pattern": "^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+      "default": "#B7CEF1",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockScale": {
+      "state_key": "clockScale",
+      "sddm_key": "ClockScale",
+      "type": "float",
+      "min": 0.5,
+      "max": 1.6,
+      "decimals": 2,
+      "default": 1.0,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockOpacity": {
+      "state_key": "clockOpacity",
+      "sddm_key": "ClockOpacity",
+      "type": "float",
+      "min": 0.2,
+      "max": 1.0,
+      "decimals": 2,
+      "default": 1.0,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockFontWeight": {
+      "state_key": "clockFontWeight",
+      "sddm_key": "ClockFontWeight",
+      "type": "enum",
+      "allowed": [
+        "light",
+        "regular",
+        "medium",
+        "bold"
+      ],
+      "default": "regular",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DateVisible": {
+      "state_key": "dateVisible",
+      "sddm_key": "DateVisible",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ClockLayout": {
+      "state_key": "clockLayout",
+      "sddm_key": "ClockLayout",
+      "type": "enum",
+      "allowed": [
+        "horizontal",
+        "stacked"
+      ],
+      "default": "horizontal",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockAlignment": {
+      "state_key": "clockAlignment",
+      "sddm_key": "ClockAlignment",
+      "type": "enum",
+      "allowed": [
+        "left",
+        "center",
+        "right"
+      ],
+      "default": "center",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockLineSpacing": {
+      "state_key": "clockLineSpacing",
+      "sddm_key": "ClockLineSpacing",
+      "type": "float",
+      "min": 0.7,
+      "max": 1.15,
+      "decimals": 2,
+      "default": 0.88,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DatePosition": {
+      "state_key": "datePosition",
+      "sddm_key": "DatePosition",
+      "type": "enum",
+      "allowed": [
+        "above",
+        "below",
+        "hidden"
+      ],
+      "default": "above",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockUse12Hour": {
+      "state_key": "clockUse12Hour",
+      "sddm_key": "ClockUse12Hour",
+      "type": "bool",
+      "default": false,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "ClockLeadingZero": {
+      "state_key": "clockLeadingZero",
+      "sddm_key": "ClockLeadingZero",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockTintMode": {
+      "state_key": "dockTintMode",
+      "sddm_key": "DockTintMode",
+      "type": "enum",
+      "allowed": [
+        "neutral",
+        "auto",
+        "custom"
+      ],
+      "default": "neutral",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockCustomColor": {
+      "state_key": "dockCustomColor",
+      "sddm_key": "DockCustomColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#1E293B",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockBgColor": {
+      "state_key": "dockBgColor",
+      "sddm_key": "DockBgColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#0D0E12",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockTextColor": {
+      "state_key": "dockTextColor",
+      "sddm_key": "DockTextColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#F4F4F5",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockMutedTextColor": {
+      "state_key": "dockMutedTextColor",
+      "sddm_key": "DockMutedTextColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#A1A1AA",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockBorderColor": {
+      "state_key": "dockBorderColor",
+      "sddm_key": "DockBorderColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#24FFFFFF",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockFieldBgColor": {
+      "state_key": "dockFieldBgColor",
+      "sddm_key": "DockFieldBgColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#14FFFFFF",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockAccentColor": {
+      "state_key": "dockAccentColor",
+      "sddm_key": "DockAccentColor",
+      "type": "color",
+      "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "default": "#B7CEF1",
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true,
+      "omit_when_default": true
+    },
+    "DockOpacity": {
+      "state_key": "dockOpacity",
+      "sddm_key": "DockOpacity",
+      "type": "float",
+      "min": 0.3,
+      "max": 1.0,
+      "decimals": 2,
+      "default": 0.85,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DockRadius": {
+      "state_key": "dockRadius",
+      "sddm_key": "DockRadius",
+      "type": "int",
+      "min": 0,
+      "max": 28,
+      "default": 18,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "DockBottomMargin": {
+      "state_key": "dockBottomMargin",
+      "sddm_key": "DockBottomMargin",
+      "type": "int",
+      "min": 12,
+      "max": 120,
+      "default": 40,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowUserSelector": {
+      "state_key": "showUserSelector",
+      "sddm_key": "ShowUserSelector",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowSessionSelector": {
+      "state_key": "showSessionSelector",
+      "sddm_key": "ShowSessionSelector",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowPowerButtons": {
+      "state_key": "showPowerButtons",
+      "sddm_key": "ShowPowerButtons",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "ShowPasswordToggle": {
+      "state_key": "showPasswordToggle",
+      "sddm_key": "ShowPasswordToggle",
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": true
+    },
+    "outputWidth": {
+      "state_key": "outputWidth",
+      "sddm_key": null,
+      "type": "int",
+      "min": 640,
+      "max": 7680,
+      "default": 1920,
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
+    "outputHeight": {
+      "state_key": "outputHeight",
+      "sddm_key": null,
+      "type": "int",
+      "min": 480,
+      "max": 4320,
+      "default": 1080,
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
+    "depthEnabled": {
+      "state_key": "depthEnabled",
+      "sddm_key": null,
+      "type": "bool",
+      "default": true,
+      "applies_to": "sddm",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
+    "mode": {
+      "state_key": "mode",
+      "sddm_key": null,
+      "type": "enum",
+      "allowed": [
+        "depth",
+        "isnet"
+      ],
+      "default": "depth",
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
+    "nearThreshold": {
+      "state_key": "nearThreshold",
+      "sddm_key": null,
+      "type": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "decimals": 3,
+      "default": 0.035,
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
+    "farThreshold": {
+      "state_key": "farThreshold",
+      "sddm_key": null,
+      "type": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "decimals": 3,
+      "default": 0.012,
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    },
+    "featherRadius": {
+      "state_key": "featherRadius",
+      "sddm_key": null,
+      "type": "float",
+      "min": 0.0,
+      "max": 10.0,
+      "decimals": 2,
+      "default": 0.4,
+      "applies_to": "both",
+      "restart_needed": true,
+      "helper_allowed": false
+    }
+  }
+}

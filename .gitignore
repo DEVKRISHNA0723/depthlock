@@ -16,3 +16,6 @@ previews/
 .cache/
 *.tmp
 *.bak.*
+.agent/
+DEPTHLOCK_CUSTOMISATION_AUDIT.md
+overview
